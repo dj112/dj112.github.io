@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=20261203d">
+  <link rel="stylesheet" href="styles.css?v=20261203f">
 </head>
 <body>
 
@@ -199,7 +199,7 @@
         <div class="step-label">Step 02</div>
         <h2>Steam's price recommendation</h2>
       </div>
-      <p class="hint">In Steamworks, enter your US base price in the pricing tool and copy the whole recommendation table: currency, then the exchange-rate, purchasing-power and multi-variable conversions. Discounted US dollar regions such as Turkey are not in that table; set them in the boxes below it. The multi-variable price is the one the formula uses; the exchange-rate price turns it back into US dollars so languages can be compared.</p>
+      <p class="hint">In Steamworks, enter your US base price in the pricing tool and copy the whole recommendation table, including its "Region Specific Prices (all reported in USD)" part: each currency or region, then the exchange-rate, purchasing-power and multi-variable conversions. The region rows also give the US base price, so that field fills itself. The multi-variable price is the one the formula uses; the exchange-rate price turns it back into US dollars so languages can be compared.</p>
     </div>
     <div class="field-grid">
       <div class="field span2">
@@ -217,7 +217,7 @@
       </div>
     </div>
     <div class="rec-groups">
-      <p class="hint">Steam has no local currency in some regions and sells there at a discounted US dollar price instead, set separately from the table above (see <a href="https://partner.steamgames.com/doc/store/pricing/currencies" target="_blank" rel="noopener noreferrer">Supported currencies</a>). Enter the US dollar price you plan to charge in each group your languages need; Turkish uses USD_MENA. Leave the rest empty.</p>
+      <p class="hint">Steam has no local currency in some regions and sells there at a discounted US dollar price instead (see <a href="https://partner.steamgames.com/doc/store/pricing/currencies" target="_blank" rel="noopener noreferrer">Supported currencies</a>); Turkish uses MENA. These boxes fill from the table's region rows; type a price only for a region the paste does not include.</p>
       <div class="field-grid cols-4">
         <div class="field"><label for="r-USD_MENA">USD_MENA (Turkey)</label><input id="r-USD_MENA" inputmode="decimal" placeholder="Turkey, Egypt, Morocco..."></div>
         <div class="field"><label for="r-USD_CIS">USD_CIS</label><input id="r-USD_CIS" inputmode="decimal" placeholder="CIS countries"></div>
@@ -251,6 +251,6 @@
   <div id="report"></div>
 </div>
 
-  <script src="app.js?v=20261203d"></script>
+  <script src="app.js?v=20261203f"></script>
 </body>
 </html>

@@ -3559,7 +3559,8 @@ class RecPrices {
                 add(cells[0], cells.slice(1));
                 return;
             }
-            if (/^(conversion method|currency)$/i.test(line) || /conversion( only)?$/i.test(line))
+            // Column headers of both parts of Steam's table, and the "Region Specific Prices (all reported in USD)" heading.
+            if (/^(conversion method|currency|region)$/i.test(line) || /conversion( only)?$/i.test(line) || /^region specific prices/i.test(line))
                 return;
             if (RecPrices.isPrice(line) && current) {
                 prices.push(line);
@@ -3844,6 +3845,7 @@ class RecForm {
         });
         this.f.reviews.addEventListener('input', () => this.refresh(true));
         this.f.prices.addEventListener('input', () => this.refresh());
+        this.f.base.addEventListener('input', () => { this.baseFilled = false; });
         this.addBtn.addEventListener('click', () => this.openSteam());
         this.f.query.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); this.openSteam(); } });
         this.ownBtn.addEventListener('click', () => this.openOwnSteam());
@@ -4015,10 +4017,46 @@ class RecForm {
             note(this.pricesNote, 'No prices found yet. Paste the whole table from Steamworks, from "Conversion Method" to the last currency.', 'warn');
         else {
             const unknown = prices.rows.filter(r => !r.iso).map(r => r.currency);
-            const pastedN = prices.rows.filter(r => !r.typed).length;
-            note(this.pricesNote, `Read ${Fmt.int(pastedN)} ${pastedN === 1 ? 'currency' : 'currencies'} with three conversions each.${unknown.length ? ` Not recognised: ${Words.list(unknown)}.` : ''}${this.basePrice > 0 ? '' : ' Enter the US base price you gave Steam, so the report can compare currencies.'}`, unknown.length || !(this.basePrice > 0) ? 'warn' : 'ok');
+            const pasted = prices.rows.filter(r => !r.typed);
+            const groups = pasted.filter(r => RecPrices.isRegionGroup(r.iso));
+            const currencies = pasted.length - groups.length;
+            const fromTable = this.baseFromTable(pasted);
+            // The region rows' exchange-rate column is the US base price itself: fill the field when it is empty.
+            if (fromTable > 0 && !this.f.base.value.trim()) {
+                this.f.base.value = String(fromTable);
+                this.baseFilled = true;
+            }
+            const bits = [`Read ${Fmt.int(currencies)} ${currencies === 1 ? 'currency' : 'currencies'}${groups.length ? ` and ${Words.count(groups.length, 'discounted US dollar region')} (${Words.list(groups.map(r => r.iso))})` : ''} with three conversions each.`];
+            if (this.baseFilled && fromTable > 0 && RecPrices.amount(this.f.base.value) === fromTable)
+                bits.push(`US base price ${Fmt.money(fromTable, 'USD')} taken from the region rows.`);
+            if (unknown.length)
+                bits.push(`Not recognised: ${Words.list(unknown)}.`);
+            const mismatch = fromTable > 0 && this.basePrice > 0 && Math.abs(this.basePrice - fromTable) > 0.005;
+            if (mismatch)
+                bits.push(`This table was made for a ${Fmt.money(fromTable, 'USD')} base price, not ${Fmt.money(this.basePrice, 'USD')}: use the same price in both, or the US dollar figures will be off.`);
+            if (!(this.basePrice > 0))
+                bits.push('Enter the US base price you gave Steam, so the report can compare currencies.');
+            note(this.pricesNote, bits.join(' '), unknown.length || mismatch || !(this.basePrice > 0) ? 'warn' : 'ok');
         }
+        this.syncGroupInputs(prices);
         this.renderLangs(reviews, prices);
+    }
+    /** The US base price, when the pasted region rows all show the same exchange-rate price (they are in US dollars). */
+    baseFromTable(rows) {
+        const v = rows.filter(r => RecPrices.isRegionGroup(r.iso) && r.values[0] > 0).map(r => r.values[0]);
+        return v.length && v.every(x => x === v[0]) ? v[0] : NaN;
+    }
+    /** A region that came with the pasted table shows its price in its box, locked; the others stay free to type. */
+    syncGroupInputs(prices) {
+        (this.groupInputs || []).forEach(({ iso, input }) => {
+            const row = prices.rows.find(r => r.iso === iso && !r.typed);
+            if (!input.dataset.ph)
+                input.dataset.ph = input.placeholder;
+            input.disabled = !!row;
+            input.placeholder = row ? `${row.raw[2]}, from the table` : input.dataset.ph;
+            if (row)
+                input.value = '';
+        });
     }
     /** One row per language: covered tick, the currency its revenue uses, and the resulting regional price. */
     renderLangs(reviews, prices) {

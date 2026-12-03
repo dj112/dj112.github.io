@@ -1616,3 +1616,6 @@ input[type="file"]{ display:none; }
 .field-grid.cols-4{ grid-template-columns:repeat(4,minmax(0,1fr)); }
 .rec-groups .field label{ white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 @media screen and (max-width:860px){ .field-grid.cols-4{ grid-template-columns:1fr 1fr; } }
+
+.rec-groups .field input:disabled{ opacity:1; color:var(--text-dim); cursor:default; }
+.rec-groups .field input:disabled::placeholder{ color:var(--text); }
