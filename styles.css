@@ -1609,3 +1609,10 @@ input[type="file"]{ display:none; }
 .block-kicker.rec-only{ margin-bottom:var(--sp-3); }
 .tbl td.nowrap{ white-space:nowrap; }
 .tbl.rec-reviews thead th.num{ overflow-wrap:break-word; hyphens:auto; }
+
+.rec-groups{ margin-top:18px; }
+.rec-groups .hint{ margin:0 0 4px; }
+.rec-groups .hint a{ color:var(--blue); }
+.field-grid.cols-4{ grid-template-columns:repeat(4,minmax(0,1fr)); }
+.rec-groups .field label{ white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+@media screen and (max-width:860px){ .field-grid.cols-4{ grid-template-columns:1fr 1fr; } }

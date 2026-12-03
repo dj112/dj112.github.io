@@ -3494,7 +3494,22 @@ class RecReviews {
 class RecPrices {
     static METHODS = ['Exchange-rate conversion only', 'Purchasing power conversion only', 'Multi-variable conversion'];
     /** Currency names as Steamworks prints them -> ISO code (also used to format revenue). */
+    /**
+     * Steam's discounted US dollar prices for regions without a local currency (Steamworks: Supported currencies).
+     * Listed before plain US dollars, so "MENA - U.S. Dollar" is not read as the base price.
+     */
+    static REGION_GROUPS = {
+        USD_MENA: 'US dollars, Middle East and North Africa (USD_MENA)',
+        USD_CIS: 'US dollars, CIS (USD_CIS)',
+        USD_LATAM: 'US dollars, Latin America (USD_LATAM)',
+        USD_SASIA: 'US dollars, South Asia (USD_SASIA)',
+    };
+    static isRegionGroup(iso) { return /^USD_/.test(iso || ''); }
+    /** The ISO code to format an amount with: region-group prices are plain US dollars. */
+    static displayIso(iso) { return RecPrices.isRegionGroup(iso) ? 'USD' : iso; }
     static CURRENCIES = [
+        [/usd[\s_-]*mena|\bmena\b|middle east|north africa/i, 'USD_MENA'], [/usd[\s_-]*cis|\bcis\b|commonwealth/i, 'USD_CIS'],
+        [/usd[\s_-]*latam|\blatam\b|latin america/i, 'USD_LATAM'], [/usd[\s_-]*sasia|\bsasia\b|south asia/i, 'USD_SASIA'],
         [/u\.?s\.? ?dollar|united states|^usd$/i, 'USD'], [/pound|sterling|^gbp$/i, 'GBP'], [/euro/i, 'EUR'], [/swiss/i, 'CHF'],
         [/rub(le|el)/i, 'RUB'], [/zloty|z[łl]oty|polish/i, 'PLN'], [/brazil|real/i, 'BRL'], [/yen|japan/i, 'JPY'],
         [/norw/i, 'NOK'], [/rupiah|indonesia/i, 'IDR'], [/ringgit|malays/i, 'MYR'], [/philippine|peso.*phil/i, 'PHP'],
@@ -3570,7 +3585,7 @@ class RecMarkets {
             .replace(/[^a-z]+/g, ' ').trim().split(' ').sort().join(' ');
     }
     static RULES = [
-        [/english/i, 'USD'], [/chinese.*(trad|taiw|hk|hong)|trad.*chinese/i, 'TWD'], [/chinese|mandarin/i, 'CNY'],
+        [/english/i, 'USD'], [/turk/i, 'USD_MENA'], [/chinese.*(trad|taiw|hk|hong)|trad.*chinese/i, 'TWD'], [/chinese|mandarin/i, 'CNY'],
         [/portug.*bra|brazil/i, 'BRL'], [/spanish.*(lat|mex|america)|latam/i, 'MXN'], [/russian/i, 'RUB'], [/ukrain/i, 'UAH'],
         [/japan/i, 'JPY'], [/korea/i, 'KRW'], [/polish/i, 'PLN'], [/norw/i, 'NOK'], [/thai/i, 'THB'], [/vietnam/i, 'VND'],
         [/indones/i, 'IDR'], [/malay/i, 'MYR'], [/filipino|tagalog/i, 'PHP'], [/hindi/i, 'INR'], [/arabic/i, 'SAR'],
@@ -3611,7 +3626,10 @@ class RecContext {
             const row = iso ? byIso.get(iso) : null;
             const multi = row ? row.values[2] : NaN;
             const exch = row ? row.values[0] : NaN;
-            const usdPrice = iso === 'USD' ? basePrice : (basePrice > 0 && multi > 0 && exch > 0 ? basePrice * multi / exch : NaN);
+            // Region-group prices (USD_MENA and the like) are already in US dollars.
+            const usdPrice = iso === 'USD' ? basePrice
+                : RecPrices.isRegionGroup(iso) ? (multi > 0 ? multi : NaN)
+                    : (basePrice > 0 && multi > 0 && exch > 0 ? basePrice * multi / exch : NaN);
             const sales = l.avg * perReview;
             return {
                 ...l,
@@ -3714,7 +3732,7 @@ class RecRevenueSection extends Section {
         <td class="num">${Fmt.int(Math.round(l.avg))}</td>
         <td class="num nowrap">${esc(l.row ? l.row.raw[2] : '')}</td>
         <td class="dist"><div class="dist-track"><i class="dist-fill${l.covered ? ' muted' : ''}" style="width:${(l.usd / max * 100).toFixed(3)}%"></i></div></td>
-        <td class="num">${Fmt.money(l.revenue, l.iso, true)}</td>
+        <td class="num">${Fmt.money(l.revenue, RecPrices.displayIso(l.iso), true)}</td>
         <td class="num share">${Fmt.money(l.usd, 'USD', true)}</td>
       </tr>`).join('');
         const th = (label, cls, num = false) => `<th class="${cls}${num ? ' num' : ''}">${esc(label)}</th>`;
@@ -3761,7 +3779,7 @@ class RecMethodSection extends Section {
         return `<div class="card-grid cols-2 rec-method">
           ${card('The formula', [
             `<b>${esc(c.formula())}</b>.`,
-            `Average reviews per title is the mean review count in a language across ${c.titlesHtml()}. Each language is priced in its main Steam market: English in US dollars, euro-market languages in euros, Simplified Chinese in yuan, Brazilian Portuguese in reals, and so on.`,
+            `Average reviews per title is the mean review count in a language across ${c.titlesHtml()}. Each language is priced in its main Steam market: English in US dollars, euro-market languages in euros, Simplified Chinese in yuan, Brazilian Portuguese in reals, and so on.${c.priced.some(l => l.iso === 'USD_MENA') ? ` Turkey has no local currency on Steam: Turkish uses Steam's discounted US dollar price for the Middle East and North Africa (USD_MENA, see ${RecContext.link('Supported currencies', RecContext.SOURCES.currencies.url)}).` : ''}`,
         ])}
           ${card(`Why × ${Fmt.int(c.perReview)}: reviews and sales`, [
             `Steam does not publish sales, but review counts are public. The "Boxleiter number" estimates sales as reviews times a ratio. ${L(S.nbNumber)} surveyed 237 Steam games: an average of 63 sales per review (median 58), and 41 (median 38) for games launched in 2020.`,
@@ -3833,6 +3851,8 @@ class RecForm {
         this.renderGames();
         this.refresh();
         [this.f.base, this.f.perReview].forEach(el => el.addEventListener('input', () => this.refresh()));
+        this.groupInputs = Object.keys(RecPrices.REGION_GROUPS).map(iso => ({ iso, input: document.getElementById(`r-${iso}`) })).filter(g => g.input);
+        this.groupInputs.forEach(g => g.input.addEventListener('input', () => this.refresh()));
     }
     // ---------- Comparable games fetched from Steam ----------
     static GAMES_KEY = 'allcorrect.recGames.v1';
@@ -3960,7 +3980,16 @@ class RecForm {
         }).filter(l => l.counts.some(n => n > 0));
         return { project: pasted ? pasted.project : '', titles, links, langs };
     }
-    get prices() { return RecPrices.parse(this.f.prices.value); }
+    /** The pasted table, plus the discounted US dollar prices typed in Step 02 (a pasted row of the same group wins). */
+    get prices() {
+        const parsed = RecPrices.parse(this.f.prices.value);
+        (this.groupInputs || []).forEach(({ iso, input }) => {
+            const v = RecPrices.amount(input.value);
+            if (v > 0 && !parsed.rows.some(r => r.iso === iso))
+                parsed.rows.push({ currency: RecPrices.REGION_GROUPS[iso], iso, raw: ['', '', Fmt.money(v, 'USD')], values: [NaN, NaN, v], typed: true });
+        });
+        return parsed;
+    }
     get basePrice() { return RecPrices.amount(this.f.base.value); }
     get perReview() { const n = Number(String(this.f.perReview.value).replace(',', '.')); return n > 0 ? n : 30; }
     refresh(newReviews = false) {
@@ -3982,11 +4011,12 @@ class RecForm {
         }
         if (!this.f.prices.value.trim())
             note(this.pricesNote, '');
-        else if (!prices.rows.length)
+        else if (!prices.rows.some(r => !r.typed))
             note(this.pricesNote, 'No prices found yet. Paste the whole table from Steamworks, from "Conversion Method" to the last currency.', 'warn');
         else {
             const unknown = prices.rows.filter(r => !r.iso).map(r => r.currency);
-            note(this.pricesNote, `Read ${Fmt.int(prices.rows.length)} ${prices.rows.length === 1 ? 'currency' : 'currencies'} with three conversions each.${unknown.length ? ` Not recognised: ${Words.list(unknown)}.` : ''}${this.basePrice > 0 ? '' : ' Enter the US base price you gave Steam, so the report can compare currencies.'}`, unknown.length || !(this.basePrice > 0) ? 'warn' : 'ok');
+            const pastedN = prices.rows.filter(r => !r.typed).length;
+            note(this.pricesNote, `Read ${Fmt.int(pastedN)} ${pastedN === 1 ? 'currency' : 'currencies'} with three conversions each.${unknown.length ? ` Not recognised: ${Words.list(unknown)}.` : ''}${this.basePrice > 0 ? '' : ' Enter the US base price you gave Steam, so the report can compare currencies.'}`, unknown.length || !(this.basePrice > 0) ? 'warn' : 'ok');
         }
         this.renderLangs(reviews, prices);
     }
@@ -3996,18 +4026,19 @@ class RecForm {
             this.langBox.innerHTML = '';
             return;
         }
-        const options = [...new Map([['USD', 'US Dollar'], ...prices.rows.filter(r => r.iso).map(r => [r.iso, r.currency])]).entries()];
+        const options = [...new Map([['USD', 'US Dollar'], ...prices.rows.filter(r => r.iso).map(r => [r.iso, RecPrices.REGION_GROUPS[r.iso] || r.currency])]).entries()];
         this.langBox.innerHTML = `
       <div class="rec-lang-head"><span>Language</span><span>Your game supports</span><span>Priced in</span><span>Regional price</span></div>
       ${reviews.langs.map((l, i) => {
             const key = RecMarkets.key(l.language);
             const iso = this.currencyFor(l.language, options);
             const row = prices.rows.find(r => r.iso === iso);
-            const price = iso === 'USD' ? (this.basePrice > 0 ? Fmt.money(this.basePrice, 'USD') : 'base price') : row ? row.raw[2] : 'no price';
+            const price = iso === 'USD' ? (this.basePrice > 0 ? Fmt.money(this.basePrice, 'USD') : 'base price') : row ? row.raw[2]
+                : RecMarkets.defaultFor(l.language).startsWith('USD_') ? `enter the ${RecMarkets.defaultFor(l.language)} price in Step 02` : 'no price';
             return `<div class="rec-lang-row">
           <span class="nm">${esc(l.language)}</span>
           <label class="tick"><input type="checkbox" data-k="${esc(key)}"${this.covered.has(key) ? ' checked' : ''}> Supported</label>
-          <select data-k="${esc(key)}"><option value="">None</option>${options.map(([code, name]) => `<option value="${code}"${code === iso ? ' selected' : ''}>${esc(name)}</option>`).join('')}</select>
+          <select data-k="${esc(key)}"><option value="">None</option>${(RecPrices.isRegionGroup(iso) && !options.some(([c]) => c === iso) ? [...options, [iso, RecPrices.REGION_GROUPS[iso]]] : options).map(([code, name]) => `<option value="${code}"${code === iso ? ' selected' : ''}>${esc(name)}</option>`).join('')}</select>
           <span class="pr${row || iso === 'USD' ? '' : ' missing'}">${esc(price)}</span>
         </div>`;
         }).join('')}`;
@@ -4019,7 +4050,7 @@ class RecForm {
         if (this.currency.has(key))
             return this.currency.get(key);
         const iso = RecMarkets.defaultFor(language);
-        return !options || options.some(([code]) => code === iso) ? iso : '';
+        return !options || options.some(([code]) => code === iso) || RecPrices.isRegionGroup(iso) ? iso : '';
     }
     validate() {
         if (!this.reviews)
