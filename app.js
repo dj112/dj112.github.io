@@ -4046,7 +4046,10 @@ class RecForm {
         const v = rows.filter(r => RecPrices.isRegionGroup(r.iso) && r.values[0] > 0).map(r => r.values[0]);
         return v.length && v.every(x => x === v[0]) ? v[0] : NaN;
     }
-    /** A region that came with the pasted table shows its price in its box, locked; the others stay free to type. */
+    /**
+     * The region boxes are only a fallback: they stay hidden until a price table is pasted, and then
+     * only appear when that table has no "Region Specific Prices" rows (or a box already holds a price).
+     */
     syncGroupInputs(prices) {
         (this.groupInputs || []).forEach(({ iso, input }) => {
             const row = prices.rows.find(r => r.iso === iso && !r.typed);
@@ -4057,6 +4060,13 @@ class RecForm {
             if (row)
                 input.value = '';
         });
+        const block = document.getElementById('r-groups');
+        if (block) {
+            const pasted = prices.rows.filter(r => !r.typed);
+            const hasGroups = pasted.some(r => RecPrices.isRegionGroup(r.iso));
+            const typed = (this.groupInputs || []).some(g => g.input.value.trim());
+            block.hidden = !typed && (!pasted.length || hasGroups);
+        }
     }
     /** One row per language: covered tick, the currency its revenue uses, and the resulting regional price. */
     renderLangs(reviews, prices) {

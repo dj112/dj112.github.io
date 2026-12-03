@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=20261203f">
+  <link rel="stylesheet" href="styles.css?v=20261203h">
 </head>
 <body>
 
@@ -216,8 +216,8 @@
         <input id="r-perReview" inputmode="decimal" value="30">
       </div>
     </div>
-    <div class="rec-groups">
-      <p class="hint">Steam has no local currency in some regions and sells there at a discounted US dollar price instead (see <a href="https://partner.steamgames.com/doc/store/pricing/currencies" target="_blank" rel="noopener noreferrer">Supported currencies</a>); Turkish uses MENA. These boxes fill from the table's region rows; type a price only for a region the paste does not include.</p>
+    <div class="rec-groups" id="r-groups" hidden>
+      <p class="hint">This paste has no "Region Specific Prices" rows. Steam sells in US dollars where it has no local currency (see <a href="https://partner.steamgames.com/doc/store/pricing/currencies" target="_blank" rel="noopener noreferrer">Supported currencies</a>), and Turkish uses MENA: copy the whole table again, region rows included, or type the multi-variable prices here.</p>
       <div class="field-grid cols-4">
         <div class="field"><label for="r-USD_MENA">USD_MENA (Turkey)</label><input id="r-USD_MENA" inputmode="decimal" placeholder="Turkey, Egypt, Morocco..."></div>
         <div class="field"><label for="r-USD_CIS">USD_CIS</label><input id="r-USD_CIS" inputmode="decimal" placeholder="CIS countries"></div>
@@ -251,6 +251,6 @@
   <div id="report"></div>
 </div>
 
-  <script src="app.js?v=20261203f"></script>
+  <script src="app.js?v=20261203h"></script>
 </body>
 </html>
