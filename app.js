@@ -3786,7 +3786,8 @@ class RecMethodSection extends Section {
 class RecCoverPage extends CoverPage {
     get eyebrow() { return 'Language recommendations · Steam'; }
     get lede() { return `Potential revenue per language from ${Words.count(this.analysis.titles.length, 'comparable title')} and Steam's regional price recommendation.`; }
-    get metaItems() { return [['Base price', Fmt.money(this.analysis.basePrice, 'USD')], ['Sales per review', Fmt.int(this.analysis.perReview)]]; }
+    /** No meta row: the base price and sales per review are stated in the summary and the appendix. */
+    get metaItems() { return []; }
 }
 const REC_SECTION_REGISTRY = [RecReviewsSection, RecSummarySection, RecRevenueSection, RecMethodSection];
 class RecDocument {
