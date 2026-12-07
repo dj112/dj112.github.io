@@ -2888,6 +2888,7 @@ class HtmlExporter {
     }
     static async build(reportEl, { title, includeReviews, theme = 'dark' }) {
         const clone = reportEl.cloneNode(true);
+        EditableText.strip(clone);
         if (!includeReviews)
             clone.querySelectorAll('.doc-reviews').forEach(n => n.remove());
         await Promise.all([...clone.querySelectorAll('img')].map(async (img) => {
@@ -3703,7 +3704,7 @@ class RecSummarySection extends Section {
             { value: Fmt.int(c.titles.length), label: 'Comparable titles' },
             { value: Fmt.money(c.basePrice, 'USD'), label: 'US base price' },
         ]);
-        return Ui.block(`<p class="summary-text">${esc(out.join(' '))}</p>`) + kpis + RecSummarySection.formula(c);
+        return Ui.block(`<p class="summary-text" data-editable>${esc(out.join(' '))}</p>`) + kpis + RecSummarySection.formula(c);
     }
     /** The formula, stated in full on the summary page. */
     static formula(c) {
@@ -4121,6 +4122,71 @@ class RecForm {
         };
     }
 }
+/**
+ * Report text that can be rewritten on screen. What is typed is what prints and what Save HTML stores;
+ * the editing controls never leave the generator.
+ * Regenerating with the same figures keeps the edit. When the figures changed, the fresh text is shown
+ * (the old wording may quote outdated numbers) and the edited version can be brought back with one click.
+ */
+class EditableText {
+    constructor() { this.generated = null; this.edited = null; this.previous = null; }
+    /** Returns true when an earlier edit was set aside because the generated text changed. */
+    attach(el) {
+        if (!el)
+            return false;
+        const fresh = el.textContent;
+        const stale = this.edited !== null && this.generated !== fresh;
+        if (stale) {
+            this.previous = this.edited; // kept through further regenerating, until used or replaced by a newer edit
+            this.edited = null;
+        }
+        this.generated = fresh;
+        if (this.edited !== null)
+            el.textContent = this.edited;
+        // Plain text only, so pasted formatting cannot break the layout; older browsers fall back to a filtered paste.
+        el.setAttribute('contenteditable', 'plaintext-only');
+        if (el.contentEditable !== 'plaintext-only') {
+            el.setAttribute('contenteditable', 'true');
+            el.addEventListener('paste', e => {
+                e.preventDefault();
+                document.execCommand('insertText', false, e.clipboardData.getData('text/plain'));
+            });
+        }
+        el.setAttribute('role', 'textbox');
+        el.setAttribute('aria-multiline', 'true');
+        el.setAttribute('aria-label', 'Summary text, editable');
+        const tools = Html.el('div', 'edit-tools no-print');
+        tools.innerHTML = `<span>Click the text to edit it. Your version goes into the PDF and the saved HTML.</span>
+          <button type="button" data-act="previous">Use my earlier text</button>
+          <button type="button" data-act="reset">Reset to generated text</button>`;
+        el.after(tools);
+        const btn = act => tools.querySelector(`[data-act="${act}"]`);
+        const sync = () => {
+            btn('reset').hidden = this.edited === null;
+            btn('previous').hidden = this.previous === null;
+        };
+        el.addEventListener('input', () => {
+            const text = el.innerText.replace(/\u00a0/g, ' ').replace(/\n+$/, '');
+            if (!text.trim())
+                el.textContent = '';
+            this.edited = text === this.generated ? null : text.trim() ? text : '';
+            sync();
+        });
+        btn('reset').addEventListener('click', () => { el.textContent = this.generated; this.edited = null; sync(); });
+        btn('previous').addEventListener('click', () => { [this.edited, this.previous] = [this.previous, this.edited]; el.textContent = this.edited; sync(); });
+        sync();
+        return stale;
+    }
+    /** Plain report text for the exported file: no controls, no editing, no empty box. */
+    static strip(root) {
+        root.querySelectorAll('.edit-tools').forEach(n => n.remove());
+        root.querySelectorAll('[data-editable]').forEach(el => {
+            ['contenteditable', 'role', 'aria-multiline', 'aria-label', 'data-editable'].forEach(a => el.removeAttribute(a));
+            if (!el.textContent.trim())
+                (el.closest('.block') || el).remove();
+        });
+    }
+}
 class App {
     static REVIEWS_MODE_KEY = 'allcorrect.reviewsIn.v1';
     static TOOL_KEY = 'allcorrect.tool.v1';
@@ -4158,11 +4224,18 @@ class App {
         }
         const ctx = new RecContext(this.recForm.values());
         new RecDocument(ctx).mount(this.reportEl);
+        this.recSummary = this.recSummary || new EditableText();
+        const setAside = this.recSummary.attach(this.reportEl.querySelector('[data-editable]'));
         this.kind = 'langrec';
         this.title = ctx.meta.gameTitle;
         this.downloadBtn.disabled = false;
         this.saveHtmlBtn.disabled = false;
-        this.recStatus.set(ctx.unpriced.length ? `Report generated. No regional price for ${Words.list(ctx.unpriced.map(l => l.language))}; pick a currency for them under Step 03 to include them.` : 'Report generated.', ctx.unpriced.length ? 'warn' : 'ok');
+        const notes = ['Report generated.'];
+        if (setAside)
+            notes.push('The figures changed, so the summary was written again; "Use my earlier text" under it brings your version back.');
+        if (ctx.unpriced.length)
+            notes.push(`No regional price for ${Words.list(ctx.unpriced.map(l => l.language))}; pick a currency for them under Step 03 to include them.`);
+        this.recStatus.set(notes.join(' '), notes.length > 1 ? 'warn' : 'ok');
         this.reportEl.scrollIntoView({ behavior: 'smooth' });
     }
     init() {
