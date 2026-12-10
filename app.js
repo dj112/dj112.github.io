@@ -3387,13 +3387,13 @@ class ReportForm {
 
    Inputs (both pasted):
      1. Reviews per language on comparable titles (one column per
-        title). The average per title is recalculated here.
+        title). The median per title is worked out here.
      2. Steam's regional price recommendation for one base US price:
         per currency, the exchange-rate, purchasing-power and
         multi-variable conversions.
    Output: potential revenue per language before taxes and Steam's
    commission, using one formula the report states:
-     average reviews per title x sales per review (30) x regional
+     median reviews per title x sales per review (30) x regional
      price (multi-variable conversion).
    US dollar equivalents use the same Steam table: multi-variable
    price / exchange-rate price x the US base price. No outside
@@ -3424,6 +3424,14 @@ class RecTable {
         rows.push(row);
         return rows;
     }
+    /** Middle value; with an even count, the midpoint of the two middle values. */
+    static median(values) {
+        const v = [...values].sort((a, b) => a - b);
+        if (!v.length)
+            return 0;
+        const m = Math.floor(v.length / 2);
+        return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2;
+    }
     /** "27,816" -> 27816; "-" or blank -> 0; text -> NaN. */
     static count(v) {
         const s = String(v ?? '').replace(/\s/g, '');
@@ -3435,7 +3443,8 @@ class RecTable {
 /** Reviews per language on comparable titles. */
 class RecReviews {
     /**
-     * { project, titles: [name], langs: [{ language, counts: [n], avg, sourceAvg, covered }] } or null.
+     * { project, titles: [name], langs: [{ language, counts: [n], median, covered }] } or null.
+     * A pasted average column is recognised so it is not taken for a title, then ignored.
      * Title columns are the ones named "... Reviews" (or any numeric column that is not a % or an average).
      */
     static parse(text) {
@@ -3464,8 +3473,7 @@ class RecReviews {
             return {
                 language: r[langCol].trim(),
                 counts: valid,
-                avg: valid.reduce((s, n) => s + n, 0) / valid.length,
-                sourceAvg: avgCol >= 0 ? RecTable.count(r[avgCol]) : NaN,
+                median: RecTable.median(valid),
                 covered: cover === true,
             };
         }).filter(l => l.counts.some(n => n > 0));
@@ -3632,7 +3640,7 @@ class RecContext {
             const usdPrice = iso === 'USD' ? basePrice
                 : RecPrices.isRegionGroup(iso) ? (multi > 0 ? multi : NaN)
                     : (basePrice > 0 && multi > 0 && exch > 0 ? basePrice * multi / exch : NaN);
-            const sales = l.avg * perReview;
+            const sales = l.median * perReview;
             return {
                 ...l,
                 english: RecContext.isEnglish(l.language),
@@ -3653,7 +3661,7 @@ class RecContext {
     static isEnglish(language) { return /^english\b/i.test(String(language || '').trim()); }
     get open() { return this.priced.filter(l => !l.covered); }
     get coveredShare() { return this.total ? this.priced.filter(l => l.covered).reduce((s, l) => s + l.usd, 0) / this.total * 100 : 0; }
-    formula(n = this.perReview) { return `Potential revenue = average reviews per title × ${Fmt.int(n)} × regional price (multi-variable conversion)`; }
+    formula(n = this.perReview) { return `Potential revenue = median reviews per title × ${Fmt.int(n)} × regional price (multi-variable conversion)`; }
     /** Game name linked to its Steam store page when known. */
     titleHtml(i) { return RecContext.link(this.titles[i], this.links[i]); }
     titlesHtml() { return Words.list(this.titles.map((t, i) => `\u0000${i}\u0000`)).replace(/\u0000(\d+)\u0000/g, (_, i) => this.titleHtml(Number(i))); }
@@ -3664,18 +3672,16 @@ class RecReviewsSection extends Section {
     get title() { return 'Reviews per language on [[similar games]]'; }
     renderBody() {
         const c = this.ctx;
-        const rows = c.langs.filter(l => !l.english).sort((a, b) => b.avg - a.avg);
+        const rows = c.langs.filter(l => !l.english).sort((a, b) => b.median - a.median);
         const body = rows.map(l => `
       <tr class="${l.covered ? 'covered' : ''}">
         <td class="lang-name">${esc(l.language)}${l.covered ? '<small>Covered</small>' : ''}</td>
         ${l.counts.map(n => `<td class="num">${Fmt.int(n)}</td>`).join('')}
-        <td class="num share">${Fmt.int(Math.round(l.avg))}</td>
+        <td class="num share">${Fmt.int(Math.round(l.median))}</td>
       </tr>`).join('');
-        const head = `<th class="c-lang">Language</th>${c.titles.map((t, i) => `<th class="num">${c.titleHtml(i)}</th>`).join('')}<th class="num c-avg">Average per title</th>`;
-        const off = rows.filter(l => Number.isFinite(l.sourceAvg) && l.sourceAvg > 0 && Math.abs(Math.round(l.avg) - l.sourceAvg) > 1);
+        const head = `<th class="c-lang">Language</th>${c.titles.map((t, i) => `<th class="num">${c.titleHtml(i)}</th>`).join('')}<th class="num c-avg">Median per title</th>`;
         const intro = '<div class="block-kicker rec-only">Non-English languages only. English is the base market at the US price, so this table and the ranking compare the languages a localization adds.</div>';
-        return Ui.block(intro + Ui.table(head, body, `rec-reviews cols-${Math.min(c.titles.length, 8)}`), { splittable: true })
-            + (off.length ? Ui.note(`The pasted average differs from the recalculated one for ${Words.list(off.map(l => l.language))}; this report uses the recalculated average.`) : '');
+        return Ui.block(intro + Ui.table(head, body, `rec-reviews cols-${Math.min(c.titles.length, 8)}`), { splittable: true });
     }
 }
 class RecSummarySection extends Section {
@@ -3712,7 +3718,7 @@ class RecSummarySection extends Section {
           <div class="block-label">How it is calculated</div>
           <div class="formula-eq">${esc(c.formula())}</div>
           <ul class="formula-parts">
-            <li><b>Average reviews per title</b> is the mean Steam review count in that language across the ${Words.count(c.titles.length, 'comparable title')}: ${c.titlesHtml()}.</li>
+            <li><b>Median reviews per title</b> is the middle Steam review count in that language across the ${Words.count(c.titles.length, 'comparable title')}: ${c.titlesHtml()}. One title with unusually many reviews in a language does not pull it up.</li>
             <li><b>${Fmt.int(c.perReview)}</b> turns written reviews into estimated copies sold; Appendix A explains the ratio.</li>
             <li><b>Regional price</b> is Steam's multi-variable recommendation for the language's main market, converted from a ${esc(Fmt.money(c.basePrice, 'USD'))} base price.</li>
             <li>The result is revenue <b>before taxes and Steam's commission</b>. US dollar figures use Steam's own exchange-rate conversion from the same table.</li>
@@ -3731,17 +3737,17 @@ class RecRevenueSection extends Section {
         const body = c.priced.map(l => `
       <tr class="${l.covered ? 'covered' : 'open'}">
         <td class="lang-name">${esc(l.language)}${l.covered ? '<small>Covered</small>' : ''}</td>
-        <td class="num">${Fmt.int(Math.round(l.avg))}</td>
+        <td class="num">${Fmt.int(Math.round(l.median))}</td>
         <td class="num nowrap">${esc(l.row ? l.row.raw[2] : '')}</td>
         <td class="dist"><div class="dist-track"><i class="dist-fill${l.covered ? ' muted' : ''}" style="width:${(l.usd / max * 100).toFixed(3)}%"></i></div></td>
         <td class="num">${Fmt.money(l.revenue, RecPrices.displayIso(l.iso), true)}</td>
         <td class="num share">${Fmt.money(l.usd, 'USD', true)}</td>
       </tr>`).join('');
         const th = (label, cls, num = false) => `<th class="${cls}${num ? ' num' : ''}">${esc(label)}</th>`;
-        const head = th('Language', 'c-lang') + th('Avg reviews', 'c-avg', true) + th('Regional price', 'c-price', true) + th('Potential', 'c-bar') + th('Local currency', 'c-local', true) + th('US dollars', 'c-usd', true);
+        const head = th('Language', 'c-lang') + th('Median reviews', 'c-avg', true) + th('Regional price', 'c-price', true) + th('Potential', 'c-bar') + th('Local currency', 'c-local', true) + th('US dollars', 'c-usd', true);
         const top = c.open[0];
         const notes = [
-            `Potential revenue = average reviews × ${Fmt.int(c.perReview)} × regional price; before taxes and Steam's commission.`,
+            `Potential revenue = median reviews per title × ${Fmt.int(c.perReview)} × regional price; before taxes and Steam's commission.`,
             c.unpriced.length ? `Not ranked, no regional price matched: ${Words.list(c.unpriced.map(l => l.language))}.` : '',
         ];
         const kicker = `Non-English languages only, ${Fmt.money(c.total, 'USD', true)} in total.${c.english && Number.isFinite(c.english.usd) ? ` For scale, English on its own comes to ${Fmt.money(c.english.usd, 'USD', true)}.` : ''}`;
@@ -3762,8 +3768,8 @@ class RecMethodSection extends Section {
         const hi = byPrice[0], lo = byPrice[byPrice.length - 1];
         const copies = 1000;
         const line = l => `${l.language} at ${l.row.raw[2]} (about ${Fmt.money(l.usdPrice, 'USD')}) brings ${Fmt.money(copies * l.usdPrice, 'USD')}`;
-        const flip = c.priced.find((a, i) => c.priced.slice(i + 1).some(b => b.avg > a.avg));
-        const flipped = flip && c.priced.slice(c.priced.indexOf(flip) + 1).find(b => b.avg > flip.avg);
+        const flip = c.priced.find((a, i) => c.priced.slice(i + 1).some(b => b.median > a.median));
+        const flipped = flip && c.priced.slice(c.priced.indexOf(flip) + 1).find(b => b.median > flip.median);
         return `The same ${Fmt.int(copies)} copies are worth different amounts in different languages: ${line(hi)}, while ${line(lo)}${c.english ? `, against ${Fmt.money(copies * c.basePrice, 'USD')} in English at the ${Fmt.money(c.basePrice, 'USD')} base price` : ''}.`
             + (flipped ? ` That is why ${flip.language} ranks above ${flipped.language} here even though ${flipped.language} has more reviews.` : '');
     }
@@ -3781,7 +3787,7 @@ class RecMethodSection extends Section {
         return `<div class="card-grid cols-2 rec-method">
           ${card('The formula', [
             `<b>${esc(c.formula())}</b>.`,
-            `Average reviews per title is the mean review count in a language across ${c.titlesHtml()}. Each language is priced in its main Steam market: English in US dollars, euro-market languages in euros, Simplified Chinese in yuan, Brazilian Portuguese in reals, and so on.${c.priced.some(l => l.iso === 'USD_MENA') ? ` Turkey has no local currency on Steam: Turkish uses Steam's discounted US dollar price for the Middle East and North Africa (USD_MENA, see ${RecContext.link('Supported currencies', RecContext.SOURCES.currencies.url)}).` : ''}`,
+            `Median reviews per title is the middle review count in a language across ${c.titlesHtml()} (with an even number of titles, the midpoint of the two middle counts), so a single title with unusually many reviews in one language does not lift it. Each language is priced in its main Steam market: English in US dollars, euro-market languages in euros, Simplified Chinese in yuan, Brazilian Portuguese in reals, and so on.${c.priced.some(l => l.iso === 'USD_MENA') ? ` Turkey has no local currency on Steam: Turkish uses Steam's discounted US dollar price for the Middle East and North Africa (USD_MENA, see ${RecContext.link('Supported currencies', RecContext.SOURCES.currencies.url)}).` : ''}`,
         ])}
           ${card(`Why × ${Fmt.int(c.perReview)}: reviews and sales`, [
             `Steam does not publish sales, but review counts are public. The "Boxleiter number" estimates sales as reviews times a ratio. ${L(S.nbNumber)} surveyed 237 Steam games: an average of 63 sales per review (median 58), and 41 (median 38) for games launched in 2020.`,
@@ -3976,8 +3982,7 @@ class RecForm {
             const p = fromPaste.get(k);
             return {
                 language, counts,
-                avg: counts.reduce((s, n) => s + n, 0) / counts.length,
-                sourceAvg: p && !this.games.length ? p.sourceAvg : NaN,
+                median: RecTable.median(counts),
                 covered: !!(p && p.covered),
             };
         }).filter(l => l.counts.some(n => n > 0));

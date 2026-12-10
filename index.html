@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=20261207b">
+  <link rel="stylesheet" href="styles.css?v=20261210a">
 </head>
 <body>
 
@@ -178,7 +178,7 @@
           <label for="r-reviews">Reviews per language</label>
           <textarea id="r-reviews" rows="8" spellcheck="false" placeholder="Language&#9;Warhammer 40,000: Rogue Trader – Reviews&#9;Mass Effect Legendary Edition – Reviews&#10;English&#9;27,816&#9;46,277&#10;Russian&#9;8,747&#9;4,953"></textarea>
           <div class="field-note" id="r-reviewsNote" aria-live="polite"></div>
-          <p class="hint">One "... Reviews" column per title; % and average columns are recalculated. Copied from Google Sheets or Excel, shaded language cells are ticked as covered in Step 03.</p>
+          <p class="hint">One "... Reviews" column per title; % and average columns are ignored, and the median per title is worked out here. Copied from Google Sheets or Excel, shaded language cells are ticked as covered in Step 03.</p>
         </div>
       </div>
     </details>
@@ -243,7 +243,7 @@
 
     <div class="panel-actions">
       <button id="recGenerateBtn" class="primary">Generate recommendations</button>
-      <span class="action-note">Potential revenue = average reviews per title × sales per review × regional price (multi-variable conversion), before taxes and Steam's commission.</span>
+      <span class="action-note">Potential revenue = median reviews per title × sales per review × regional price (multi-variable conversion), before taxes and Steam's commission.</span>
     </div>
     <div class="status-line" id="recStatusLine"></div>
   </div>
@@ -251,6 +251,6 @@
   <div id="report"></div>
 </div>
 
-  <script src="app.js?v=20261207b"></script>
+  <script src="app.js?v=20261210a"></script>
 </body>
 </html>
