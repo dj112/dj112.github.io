@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=20261210a">
+  <link rel="stylesheet" href="styles.css?v=20261214f">
 </head>
 <body>
 
@@ -20,6 +20,7 @@
         <select id="toolSelect">
           <option value="sentiment">Sentiment report</option>
           <option value="langrec">Language recommendations</option>
+          <option value="mobile">Language recommendations (Mobile)</option>
         </select>
       </label>
     </div>
@@ -248,9 +249,49 @@
     <div class="status-line" id="recStatusLine"></div>
   </div>
 
+  <div class="panel no-print" id="mobPanel" hidden>
+    <div class="panel-head">
+      <div>
+        <div class="step-label">Step 01</div>
+        <h2>Comparable mobile games</h2>
+      </div>
+      <p class="hint">One card per game. Paste AppMagic's country list for one month exactly as you copy it (country code, country, revenue, downloads; "—" means no data), and the game's non-English reviews by language. The game name is read from the paste; enter the month the figures cover. Cards stay here until you remove them.</p>
+    </div>
+    <div class="mob-games" id="m-games"></div>
+    <div class="rec-add">
+      <button type="button" id="m-addGame">Add another game</button>
+    </div>
+
+    <div class="panel-divider"></div>
+    <div class="panel-head details-head">
+      <div>
+        <div class="step-label">Step 02</div>
+        <h2>Your game and its languages</h2>
+      </div>
+      <p class="hint">Tick the languages your game already supports. The report ranks the others by their median share of revenue on the comparable games, next to download share, revenue per download and review share. It makes no money estimate for your game.</p>
+    </div>
+    <div class="field-grid">
+      <div class="field">
+        <label for="m-project">Your game</label>
+        <input id="m-project" placeholder="Shown on the cover">
+      </div>
+      <div class="field">
+        <label for="m-publisher">Publisher / studio</label>
+        <input id="m-publisher" placeholder="Optional, shown on the cover">
+      </div>
+    </div>
+    <div class="rec-langs" id="m-langs"></div>
+
+    <div class="panel-actions">
+      <button id="mobGenerateBtn" class="primary">Generate recommendations</button>
+      <span class="action-note">Ranking = median share of revenue per language across the comparable games, from AppMagic's public estimates.</span>
+    </div>
+    <div class="status-line" id="mobStatusLine"></div>
+  </div>
+
   <div id="report"></div>
 </div>
 
-  <script src="app.js?v=20261210a"></script>
+  <script src="app.js?v=20261214f"></script>
 </body>
 </html>

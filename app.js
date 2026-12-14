@@ -1412,7 +1412,7 @@ class Ui {
             return '';
         const cols = list.length === 3 ? ' cols-3' : list.length >= 4 ? ' cols-4' : '';
         return `<div class="kpi-grid${cols}">${list.map(k => `
-      <div class="kpi"><div class="kpi-value">${esc(k.value)}</div><div class="kpi-label">${esc(k.label)}</div></div>`).join('')}</div>`;
+      <div class="kpi"><div class="kpi-value${/[A-Za-z]{3,}/.test(String(k.value)) ? ' is-text' : ''}">${esc(k.value)}</div><div class="kpi-label">${esc(k.label)}</div></div>`).join('')}</div>`;
     }
     /** Grid of outlined text cards. items: [{ title, body }] (body may be an array of paragraphs). */
     static cards(items, cols = 0) {
@@ -4127,6 +4127,511 @@ class RecForm {
         };
     }
 }
+/* ===== mobile.js ===== */
+/* ============================================================
+   Language recommendations (Mobile): the third tool.
+
+   For each comparable game, two pastes:
+     1. One month of revenue and downloads by country, copied from
+        AppMagic's public data (records keyed by a two-letter country
+        code; "—" means no data, never zero).
+     2. Non-English player reviews by language ("Language (CODE): n").
+   Countries are mapped to languages (MobMarkets.COUNTRIES, split for
+   multilingual countries). Per game, each language gets its share of
+   revenue, of downloads and of non-English reviews, and its revenue
+   per download; the report ranks languages by the median across the
+   comparable games. No money estimate for the user's own game.
+   ============================================================ */
+class MobMarkets {
+    /** Country code -> [[language, weight], ...]. Weights split multilingual countries; documented in the appendix. */
+    static COUNTRIES = (() => {
+        const map = {};
+        const one = (lang, codes) => codes.split(' ').forEach(c => { map[c] = [[lang, 1]]; });
+        one('English', 'US GB AU NZ IE IN SG ZA NG PH PK BD KH MM KE GH LK JM TT');
+        one('Spanish (Spain)', 'ES');
+        one('Spanish (Latin America)', 'MX AR CO CL PE EC DO UY VE GT BO PY CR PA SV HN NI CU PR');
+        one('Portuguese (Brazil)', 'BR');
+        one('Portuguese (Portugal)', 'PT AO MZ');
+        one('French', 'FR');
+        one('German', 'DE AT LI');
+        one('Italian', 'IT SM');
+        one('Dutch', 'NL');
+        one('Russian', 'RU BY KZ KG UZ TJ TM AM AZ GE MD');
+        one('Ukrainian', 'UA');
+        one('Polish', 'PL');
+        one('Turkish', 'TR');
+        one('Arabic', 'SA AE KW QA BH OM JO IQ EG LY SY YE PS LB SD');
+        one('Hebrew', 'IL');
+        one('Persian', 'IR');
+        one('Japanese', 'JP');
+        one('Korean', 'KR');
+        one('Chinese (Simplified)', 'CN');
+        one('Chinese (Traditional)', 'TW HK MO');
+        one('Vietnamese', 'VN');
+        one('Thai', 'TH');
+        one('Indonesian', 'ID');
+        one('Swedish', 'SE');
+        one('Norwegian', 'NO');
+        one('Danish', 'DK');
+        one('Finnish', 'FI');
+        one('Icelandic', 'IS');
+        one('Greek', 'GR CY');
+        one('Czech', 'CZ');
+        one('Slovak', 'SK');
+        one('Hungarian', 'HU');
+        one('Romanian', 'RO');
+        one('Bulgarian', 'BG');
+        one('Croatian', 'HR');
+        one('Serbian', 'RS');
+        one('Slovenian', 'SI');
+        one('Lithuanian', 'LT');
+        one('Latvian', 'LV');
+        one('Estonian', 'EE');
+        map.CA = [['English', 0.78], ['French', 0.22]];
+        map.CH = [['German', 0.65], ['French', 0.25], ['Italian', 0.10]];
+        map.BE = [['Dutch', 0.6], ['French', 0.4]];
+        map.LU = [['French', 0.5], ['German', 0.5]];
+        map.MY = [['English', 0.5], ['Malay', 0.5]];
+        map.MA = [['Arabic', 0.5], ['French', 0.5]];
+        map.DZ = [['Arabic', 0.5], ['French', 0.5]];
+        map.TN = [['Arabic', 0.5], ['French', 0.5]];
+        return map;
+    })();
+    static LATAM = 'MX AR CO CL PE EC DO UY VE GT BO PY CR PA SV HN NI CU PR'.split(' ');
+    static of(code) { return MobMarkets.COUNTRIES[code] || [['Other', 1]]; }
+    /** Review language codes -> the same language labels. "ES" alone is split later between Spain and Latin America. */
+    static REVIEW_CODES = {
+        EN: 'English', ES: 'Spanish', 'ES-ES': 'Spanish (Spain)', 'ES-419': 'Spanish (Latin America)', 'ES-MX': 'Spanish (Latin America)', 'ES-US': 'Spanish (Latin America)',
+        DE: 'German', FR: 'French', 'FR-CA': 'French', IT: 'Italian', NL: 'Dutch', RU: 'Russian', UK: 'Ukrainian', PL: 'Polish', TR: 'Turkish',
+        AR: 'Arabic', HE: 'Hebrew', IW: 'Hebrew', FA: 'Persian', JA: 'Japanese', KO: 'Korean', 'ZH-CN': 'Chinese (Simplified)', 'ZH-HANS': 'Chinese (Simplified)',
+        'ZH-TW': 'Chinese (Traditional)', 'ZH-HK': 'Chinese (Traditional)', 'ZH-HANT': 'Chinese (Traditional)', VI: 'Vietnamese', TH: 'Thai', ID: 'Indonesian', IN: 'Indonesian',
+        MS: 'Malay', HI: 'Hindi', SV: 'Swedish', NO: 'Norwegian', NB: 'Norwegian', DA: 'Danish', FI: 'Finnish', IS: 'Icelandic', EL: 'Greek', CS: 'Czech', SK: 'Slovak',
+        HU: 'Hungarian', RO: 'Romanian', BG: 'Bulgarian', HR: 'Croatian', SR: 'Serbian', SL: 'Slovenian', LT: 'Lithuanian', LV: 'Latvian', ET: 'Estonian',
+        'PT-BR': 'Portuguese (Brazil)', 'PT-PT': 'Portuguese (Portugal)', PT: 'Portuguese', FIL: 'Filipino', TL: 'Filipino',
+    };
+}
+class MobData {
+    static BOILER = /^(toggle app updates|double-click|limit$)/i;
+    static PLATFORM = /^(google play|iphone|ipad|app store|ios|android)/i;
+    static PERIOD = /^[A-Z][a-z]{2,8}\.? \d{4}(\s*[—–-]\s*[A-Z][a-z]{2,8}\.? \d{4})?$/;
+    static isValue(s) { return /^(\$?\s?[\d.,]+\s*[KMB]?|—|–|-|n\/a)$/i.test(s); }
+    /** "$2,751,408" -> 2751408; "1.2M" -> 1200000; "—" -> null (no data, never zero). */
+    static value(s) {
+        const t = String(s || '').trim();
+        if (!t || /^(—|–|-|n\/a)$/i.test(t))
+            return null;
+        const m = t.replace(/[$\s]/g, '').match(/^([\d.,]+)([KMB])?$/i);
+        if (!m)
+            return null;
+        const n = Number(m[1].replace(/,/g, ''));
+        return n * ({ K: 1e3, M: 1e6, B: 1e9 }[(m[2] || '').toUpperCase()] || 1);
+    }
+    /** AppMagic's country list as copied: { game, period, rows: [{ code, name, revenue, downloads }] }. */
+    static parseCountries(text) {
+        const lines = String(text || '').split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+        const rows = [], names = new Map();
+        let period = '', pending = [];
+        for (let i = 0; i < lines.length; i++) {
+            const line = lines[i];
+            if (MobData.PERIOD.test(line)) { period = line; continue; }
+            const next = lines[i + 1] || '';
+            if (/^[A-Z]{2}$/.test(line) && next && !MobData.isValue(next) && !MobData.BOILER.test(next)) {
+                const row = { code: line, name: next, revenue: null, downloads: null };
+                const vals = [];
+                let j = i + 2;
+                while (j < lines.length && vals.length < 2 && MobData.isValue(lines[j]))
+                    vals.push(MobData.value(lines[j++]));
+                [row.revenue = null, row.downloads = null] = vals;
+                rows.push(row);
+                pending.forEach(n => names.set(n, (names.get(n) || 0) + 1));
+                pending = [];
+                i = j - 1;
+                continue;
+            }
+            if (!MobData.BOILER.test(line) && !MobData.PLATFORM.test(line) && !MobData.isValue(line))
+                pending.push(line);
+        }
+        const game = [...names.entries()].sort((a, b) => b[1] - a[1])[0];
+        return { game: game ? game[0] : '', period, rows };
+    }
+    /** "Spanish (ES): 56665 (18.77%)" lines, plus "Total reviews: n". */
+    static parseReviews(text) {
+        const out = { stated: null, rows: [] };
+        String(text || '').split(/\r?\n/).forEach(raw => {
+            const line = raw.trim();
+            const t = line.match(/^total reviews?\s*:\s*([\d,\s]+)/i);
+            if (t) { out.stated = Number(t[1].replace(/[^\d]/g, '')); return; }
+            const m = line.match(/^(.*)\(([A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,4})?)\)\s*:\s*([\d,\s]+)/);
+            if (m)
+                out.rows.push({ name: m[1].trim(), code: m[2].toUpperCase(), count: Number(m[3].replace(/[^\d]/g, '')) });
+        });
+        return out;
+    }
+}
+/** One comparable game: languages with revenue, downloads and reviews, plus every note the appendix needs. */
+class MobGame {
+    constructor({ name, month, countries, reviews }) {
+        const c = MobData.parseCountries(countries);
+        this.name = name || c.game || 'Untitled game';
+        this.month = month || c.period || '';
+        this.rows = c.rows;
+        const langs = new Map();
+        const lang = l => { if (!langs.has(l)) langs.set(l, { language: l, revenue: 0, downloads: 0, rpdRevenue: 0, rpdDownloads: 0, countries: [], noRevenue: [] }); return langs.get(l); };
+        this.revenue = 0;
+        this.downloads = 0;
+        this.noData = [];
+        c.rows.forEach(r => {
+            if (r.revenue !== null) this.revenue += r.revenue;
+            if (r.downloads !== null) this.downloads += r.downloads;
+            if (r.revenue === null) this.noData.push(r.name);
+            MobMarkets.of(r.code).forEach(([l, w]) => {
+                const g = lang(l);
+                g.countries.push(r.code);
+                if (r.revenue !== null) g.revenue += r.revenue * w;
+                else g.noRevenue.push(r.name);
+                if (r.downloads !== null) g.downloads += r.downloads * w;
+                if (r.revenue !== null && r.downloads !== null) { g.rpdRevenue += r.revenue * w; g.rpdDownloads += r.downloads * w; }
+            });
+        });
+        this.langs = langs;
+        this.reviews = this.reviewShares(MobData.parseReviews(reviews));
+    }
+    downloadsIn(codes) { return this.rows.filter(r => codes.includes(r.code) && r.downloads !== null).reduce((s, r) => s + r.downloads, 0); }
+    /**
+     * Non-English reviews per language. Two variants of one language with exactly the same count are one pool
+     * reported twice: counted once. A pooled Portuguese, or a Spanish with no regional split, is divided by this
+     * game's downloads in the matching countries.
+     */
+    reviewShares(parsed) {
+        const notes = [], byLabel = new Map();
+        const add = (label, n) => byLabel.set(label, (byLabel.get(label) || 0) + n);
+        const rows = parsed.rows.map(r => ({ ...r, label: MobMarkets.REVIEW_CODES[r.code] || r.name.replace(/\s*\(.*$/, '') }));
+        const seen = new Map();
+        rows.forEach(r => {
+            const base = r.label.replace(/\s*\(.*\)$/, '');
+            const key = `${base}|${r.count}`;
+            if (seen.has(key) && r.count > 0) {
+                notes.push({ kind: 'duplicate', a: `${seen.get(key).name.replace(/\s*\(.*$/, '')} ${seen.get(key).code}`, b: r.code, count: r.count });
+                seen.get(key).pooled = true;
+                return;
+            }
+            seen.set(key, r);
+            r.keep = true;
+        });
+        const split = (count, parts, what) => {
+            const w = parts.map(([, codes]) => this.downloadsIn(codes));
+            const sum = w.reduce((s, x) => s + x, 0);
+            parts.forEach(([label], i) => add(label, sum ? count * w[i] / sum : count / parts.length));
+            notes.push({ kind: 'split', what, count, parts: parts.map(([label], i) => [label, sum ? w[i] / sum : 1 / parts.length]) });
+        };
+        rows.filter(r => r.keep).forEach(r => {
+            if (r.label === 'Spanish')
+                split(r.count, [['Spanish (Spain)', ['ES']], ['Spanish (Latin America)', MobMarkets.LATAM]], 'Spanish');
+            else if (r.pooled && /^Portuguese/.test(r.label))
+                split(r.count, [['Portuguese (Brazil)', ['BR']], ['Portuguese (Portugal)', ['PT']]], 'Portuguese');
+            else if (r.label === 'Portuguese')
+                split(r.count, [['Portuguese (Brazil)', ['BR']], ['Portuguese (Portugal)', ['PT']]], 'Portuguese');
+            else
+                add(r.label, r.count);
+        });
+        byLabel.delete('English');
+        const total = [...byLabel.values()].reduce((s, n) => s + n, 0);
+        return { has: parsed.rows.length > 0, stated: parsed.stated, total, byLabel, notes };
+    }
+    revShare(l) { const g = this.langs.get(l); return this.revenue ? (g ? g.revenue : 0) / this.revenue * 100 : 0; }
+    dlShare(l) { const g = this.langs.get(l); return this.downloads ? (g ? g.downloads : 0) / this.downloads * 100 : 0; }
+    rpd(l) { const g = this.langs.get(l); return g && g.rpdDownloads > 0 ? g.rpdRevenue / g.rpdDownloads : NaN; }
+    reviewShare(l) { return this.reviews.has && this.reviews.total ? (this.reviews.byLabel.get(l) || 0) / this.reviews.total * 100 : NaN; }
+}
+class MobContext {
+    static SOURCES = {
+        appmagic: { label: 'AppMagic', url: 'https://appmagic.top/' },
+    };
+    constructor({ meta, games, covered }) {
+        this.meta = meta;
+        this.games = games;
+        this.reviews = [];
+        const labels = new Set();
+        games.forEach(g => { g.langs.forEach((v, l) => labels.add(l)); g.reviews.byLabel.forEach((v, l) => labels.add(l)); });
+        const med = vals => { const v = vals.filter(Number.isFinite); return v.length ? RecTable.median(v) : NaN; };
+        this.langs = [...labels].filter(l => l !== 'English' && l !== 'Other').map(l => ({
+            language: l,
+            covered: covered.has(RecMarkets.key(l)),
+            revShare: med(games.map(g => g.revShare(l))),
+            dlShare: med(games.map(g => g.dlShare(l))),
+            rpd: med(games.map(g => g.rpd(l))),
+            reviewShare: med(games.map(g => g.reviewShare(l))),
+            perGame: games.map(g => g.revShare(l)),
+            noRevenue: games.flatMap(g => (g.langs.get(l) ? g.langs.get(l).noRevenue.map(n => `${n} (${g.name})`) : [])),
+        })).filter(l => l.revShare > 0 || l.dlShare > 0 || l.reviewShare > 0)
+            .sort((a, b) => (b.revShare - a.revShare) || (b.dlShare - a.dlShare) || ((b.reviewShare || 0) - (a.reviewShare || 0)));
+        this.english = { revShare: med(games.map(g => g.revShare('English'))), dlShare: med(games.map(g => g.dlShare('English'))) };
+        this.months = Lists.unique(games.map(g => g.month));
+    }
+    get open() { return this.langs.filter(l => !l.covered); }
+    titlesHtml() { return esc(Words.list(this.games.map(g => g.name))); }
+}
+// ---------- Mobile report sections ----------
+class MobGamesSection extends Section {
+    static MAX = 15;
+    get eyebrow() { return 'Comparable games'; }
+    get title() { return 'Revenue share by language on [[similar games]]'; }
+    renderBody() {
+        const c = this.ctx;
+        // The 15 largest by median revenue share, so the table fits one printed page; the ranking lists every language.
+        const all = c.langs.filter(l => l.revShare > 0 || l.perGame.some(v => v > 0));
+        const rows = all.slice(0, MobGamesSection.MAX);
+        const rest = all.slice(MobGamesSection.MAX);
+        const body = rows.map(l => `
+      <tr class="${l.covered ? 'covered' : ''}">
+        <td class="lang-name">${esc(l.language)}${l.covered ? '<small>Supported</small>' : ''}</td>
+        ${l.perGame.map(v => `<td class="num">${v > 0 ? Fmt.share(v) : '<span class="zero-text">0</span>'}</td>`).join('')}
+        <td class="num share">${Fmt.share(l.revShare)}</td>
+      </tr>`).join('');
+        const head = `<th class="c-lang">Language</th>${c.games.map(g => `<th class="num">${esc(g.name)}${g.month ? `<small>${esc(g.month)}</small>` : ''}</th>`).join('')}<th class="num c-avg">Median</th>`;
+        const intro = `<div class="block-kicker rec-only">Non-English languages only: each cell is the language's share of that game's revenue in the month shown, with countries mapped to languages as listed in Appendix A. English takes a median ${Fmt.share(c.english.revShare)} of revenue for scale.</div>`;
+        return Ui.block(intro + Ui.table(head, body, `rec-reviews mob-matrix cols-${Math.min(c.games.length, 8)}`), { splittable: true })
+            + (rest.length ? Ui.note(`${Words.count(rest.length, 'smaller language', true)}, each with ${Fmt.share(rest[0].revShare)} of revenue or less, appear in the ranking.`) : '');
+    }
+}
+class MobSummarySection extends Section {
+    get eyebrow() { return 'Summary'; }
+    get numbered() { return false; }
+    get title() { return 'Where to [[localize next]]'; }
+    isAvailable() { return this.ctx.langs.length > 0; }
+    renderBody() {
+        const c = this.ctx, open = c.open, name = c.meta.gameTitle;
+        const out = [];
+        if (open.length) {
+            const lead = open[0];
+            out.push(`Among the languages ${name} does not support yet, ${lead.language} brings the largest share of revenue on comparable games: a median ${Fmt.share(lead.revShare)}, with ${Fmt.share(lead.dlShare)} of downloads.`);
+            if (open.length > 1)
+                out.push(`${Words.list(open.slice(1, 3).map(l => `${l.language} (${Fmt.share(l.revShare)})`))} follow.`);
+            const payers = open.filter(l => Number.isFinite(l.rpd) && l.dlShare >= 0.5).sort((a, b) => b.rpd - a.rpd)[0];
+            if (payers && payers !== lead)
+                out.push(`Per download, ${payers.language} players spend the most among those languages: ${Fmt.money(payers.rpd, 'USD')} per download.`);
+        }
+        else
+            out.push(`${name} already supports every non-English language with revenue in these games.`);
+        out.push(`Based on ${Words.count(c.games.length, 'comparable game')} and AppMagic's public estimates${c.months.length ? ` for ${Words.list(c.months)}` : ''}.`);
+        const kpis = Ui.kpis([
+            open[0] ? { value: open[0].language, label: 'Top language to add' } : null,
+            open[0] ? { value: Fmt.share(open[0].revShare), label: 'Its median revenue share' } : null,
+            { value: Fmt.int(c.games.length), label: 'Comparable games' },
+            { value: c.months.length === 1 ? c.months[0] : `${Fmt.int(c.months.length)} months`, label: 'Month of data' },
+        ]);
+        const how = Ui.block(`<div class="formula">
+          <div class="block-label">How it is calculated</div>
+          <div class="formula-eq">Ranking = median share of revenue per language across the comparable games</div>
+          <ul class="formula-parts">
+            <li><b>Revenue and downloads</b> come per country from AppMagic for one month per game, and each country is assigned to its main language; Canada, Switzerland, Belgium, Malaysia and parts of North Africa are split (Appendix A).</li>
+            <li><b>Shares</b> are a language's part of that game's revenue or downloads; the <b>median</b> across the games keeps one unusual game from lifting a language.</li>
+            <li><b>Revenue per download</b> shows how much a language's players spend; <b>review share</b> is its part of the game's non-English player reviews.</li>
+            <li>Countries with no revenue data ("—" in AppMagic) are left out, not counted as zero.</li>
+          </ul>
+        </div>`);
+        return Ui.block(`<p class="summary-text" data-editable>${esc(out.join(' '))}</p>`) + kpis + how;
+    }
+}
+class MobRankingSection extends Section {
+    get eyebrow() { return 'Language ranking'; }
+    get title() { return 'Every language, [[ranked]]'; }
+    get howToRead() { return 'Non-English languages ranked by median revenue share across the comparable games. Bars are scaled to the largest language. Supported languages are the ones the game already has.'; }
+    isAvailable() { return this.ctx.langs.length > 0; }
+    renderBody() {
+        const c = this.ctx;
+        const max = Math.max(...c.langs.map(l => l.revShare), 0.0001);
+        const na = '<span class="zero-text">n/a</span>';
+        const body = c.langs.map(l => `
+      <tr class="${l.covered ? 'covered' : 'open'}">
+        <td class="lang-name">${esc(l.language)}${l.covered ? '<small>Supported</small>' : ''}${l.noRevenue.length ? '<small>No revenue data: ' + esc(Words.list(Lists.unique(l.noRevenue.map(n => n.replace(/ \(.*\)$/, ''))))) + '</small>' : ''}</td>
+        <td class="num share">${Fmt.share(l.revShare)}</td>
+        <td class="dist"><div class="dist-track"><i class="dist-fill${l.covered ? ' muted' : ''}" style="width:${(l.revShare / max * 100).toFixed(3)}%"></i></div></td>
+        <td class="num">${Fmt.share(l.dlShare)}</td>
+        <td class="num">${Number.isFinite(l.rpd) ? Fmt.money(l.rpd, 'USD') : na}</td>
+        <td class="num">${Number.isFinite(l.reviewShare) ? Fmt.share(l.reviewShare) : na}</td>
+      </tr>`).join('');
+        const th = (label, cls, num = false) => `<th class="${cls}${num ? ' num' : ''}">${esc(label)}</th>`;
+        const head = th('Language', 'c-lang') + th('Revenue share', 'c-rev', true) + th('', 'c-bar') + th('Download share', 'c-dl', true) + th('Revenue per download', 'c-rpd', true) + th('Review share', 'c-rv', true);
+        const top = c.open[0] || c.langs[0];
+        const notes = [
+            'Medians across the comparable games. Review share is of non-English player reviews, after removing reviews the source counted twice (Appendix A).',
+        ];
+        return Ui.block(Ui.chartHead(c.open[0] ? `${top.language} is the largest unsupported market: ${Fmt.share(top.revShare)} of revenue` : `${top.language} brings the largest revenue share`, `Non-English languages only. English takes a median ${Fmt.share(c.english.revShare)} of revenue and ${Fmt.share(c.english.dlShare)} of downloads.`) + Ui.table(head, body, 'mob-ranking'), { splittable: true })
+            + notes.map(Ui.note).join('');
+    }
+}
+class MobMethodSection extends Section {
+    get eyebrow() { return 'Method and sources'; }
+    get appendix() { return 'A'; }
+    get title() { return 'How to read [[these numbers]]'; }
+    renderBody() {
+        const c = this.ctx;
+        const card = (title, paras, cls = '') => `<article class="info-card${cls}"><h3>${esc(title)}</h3>${paras.filter(Boolean).map(p => (p.startsWith('<') ? p : `<p>${p}</p>`)).join('')}</article>`;
+        const link = s => `<a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.label)}</a>`;
+        // Countries in the data, grouped by language, with the split weights shown.
+        const byLang = new Map();
+        const seen = new Set();
+        c.games.forEach(g => g.rows.forEach(r => {
+            if (seen.has(r.code)) return;
+            seen.add(r.code);
+            MobMarkets.of(r.code).forEach(([l, w]) => {
+                if (!byLang.has(l)) byLang.set(l, []);
+                byLang.get(l).push(w < 1 ? `${r.name.trim()} ${Math.round(w * 100)}%` : r.name.trim());
+            });
+        }));
+        const mapping = [...byLang.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([l, cs]) => `<li><b>${esc(l)}</b>: ${esc(cs.join(', '))}</li>`).join('');
+        const reviewNotes = c.games.flatMap(g => g.reviews.notes.map(n => n.kind === 'duplicate'
+            ? `${esc(g.name)}: ${esc(n.a)} and ${esc(n.b)} both show ${Fmt.int(n.count)} reviews, one pool reported twice, so it is counted once.`
+            : `${esc(g.name)}: ${n.what} reviews (${Fmt.int(Math.round(n.count))}) are divided by downloads, ${esc(n.parts.map(([l, w]) => `${l} ${Math.round(w * 100)}%`).join(', '))}.`));
+        const stated = c.games.filter(g => g.reviews.has && g.reviews.stated && Math.abs(g.reviews.stated - g.reviews.total) > 1)
+            .map(g => `${esc(g.name)}: the source states ${Fmt.int(g.reviews.stated)} reviews; after removing double counts the report uses ${Fmt.int(Math.round(g.reviews.total))}.`);
+        const noData = c.games.filter(g => g.noData.length).map(g => `${esc(g.name)}: ${esc(Words.list(g.noData.map(n => n.trim())))}.`);
+        return `<div class="card-grid cols-2 rec-method">
+          ${card('How the figures are built', [
+            `For each comparable game (${c.titlesHtml()}), revenue and downloads for one month come per country from ${link(MobContext.SOURCES.appmagic)}'s public estimates, in US dollars. Each country is assigned to the language its players mostly use in games, and each language's share of the game's revenue and downloads is worked out.`,
+            'The ranking uses the median of those shares across the games, so one unusual game does not lift a language. Revenue per download is a language\'s revenue divided by its downloads, counting only countries that report both.',
+        ])}
+          ${card('Player reviews', [
+            "Review share is a language's part of each game's non-English player reviews, then the median across games.",
+            ...(reviewNotes.length ? reviewNotes : ['No double-counted review languages were found.']),
+            ...stated,
+          ])}
+          ${card('Countries and languages', [
+            'Countries in the data, by the language they count towards. Multilingual countries are split by approximate language shares; post-Soviet markets count towards Russian, the Gulf and Levant towards Arabic.',
+            `<ul class="rec-sources mob-countries">${mapping}</ul>`,
+          ], ' wide')}
+          ${card('No data and what it leaves out', [
+            'Where AppMagic shows "—", there is no estimate; those countries are left out of revenue and revenue per download rather than counted as zero.',
+            ...(noData.length ? [`No revenue data: ${noData.join(' ')}`] : []),
+            "The figures are AppMagic's estimates for the countries it lists, one month per game; the data does not say whether revenue is before or after the stores' fees. Read them as a ranking, not as a forecast for your game.",
+          ])}
+          ${card('Sources', [`<ul class="rec-sources"><li>${link(MobContext.SOURCES.appmagic)}: revenue and downloads by country, public estimates</li><li>Player reviews per language, as pasted for each game</li></ul>`])}
+        </div>`;
+    }
+}
+class MobCoverPage extends CoverPage {
+    get eyebrow() { return 'Language recommendations · Mobile'; }
+    get lede() { return `Revenue, downloads and player reviews per language across ${Words.count(this.analysis.games.length, 'comparable game')}, from AppMagic's public estimates.`; }
+    get metaItems() { return []; }
+}
+const MOB_SECTION_REGISTRY = [MobGamesSection, MobSummarySection, MobRankingSection, MobMethodSection];
+class MobDocument {
+    constructor(ctx) { this.ctx = ctx; }
+    mount(container) {
+        container.innerHTML = '';
+        [new MobCoverPage(this.ctx.meta, this.ctx).render(), new ReportBody(this.ctx, MOB_SECTION_REGISTRY).render()].forEach(n => container.appendChild(n));
+    }
+}
+/** The mobile form: one card per comparable game (two pastes and a month), then the game's own languages. */
+class MobForm {
+    static KEY = 'allcorrect.mobGames.v1';
+    constructor(doc = document) {
+        const $ = id => doc.getElementById(id);
+        this.box = $('m-games');
+        this.addBtn = $('m-addGame');
+        this.project = $('m-project');
+        this.publisher = $('m-publisher');
+        this.langBox = $('m-langs');
+        this.covered = new Set();
+        this.cards = [];
+    }
+    init() {
+        let saved = [];
+        try { saved = JSON.parse(localStorage.getItem(MobForm.KEY) || '[]'); }
+        catch (e) { saved = []; }
+        (Array.isArray(saved) && saved.length ? saved : [{}]).forEach(g => this.addCard(g));
+        this.addBtn.addEventListener('click', () => { const c = this.addCard({}); c.countries.focus(); });
+        this.refresh();
+    }
+    save() {
+        try { localStorage.setItem(MobForm.KEY, JSON.stringify(this.cards.map(c => ({ name: c.name.value, month: c.month.value, countries: c.countries.value, reviews: c.reviews.value })))); }
+        catch (e) { /* kept for this visit only */ }
+    }
+    addCard(g) {
+        const el = Html.el('div', 'mob-game');
+        el.innerHTML = `
+      <div class="mob-game-head">
+        <input class="m-name" placeholder="Game name (read from the paste)">
+        <input class="m-month" placeholder="Month, e.g. Nov 2026">
+        <button type="button" class="g-remove">Remove</button>
+      </div>
+      <div class="field-grid">
+        <div class="field"><label>Revenue and downloads by country (one month)</label><textarea class="m-countries" rows="6" spellcheck="false" placeholder="Paste AppMagic's country list as it is: country code, country, revenue, downloads"></textarea><div class="field-note"></div></div>
+        <div class="field"><label>Non-English reviews by language</label><textarea class="m-reviews" rows="6" spellcheck="false" placeholder="Total reviews: 301843&#10;&#10;Spanish (ES): 56665 (18.77%)&#10;German (DE): 36947 (12.24%)"></textarea><div class="field-note"></div></div>
+      </div>`;
+        this.box.appendChild(el);
+        const card = { el, name: el.querySelector('.m-name'), month: el.querySelector('.m-month'), countries: el.querySelector('.m-countries'), reviews: el.querySelector('.m-reviews') };
+        card.name.value = g.name || '';
+        card.month.value = g.month || '';
+        card.countries.value = g.countries || '';
+        card.reviews.value = g.reviews || '';
+        [card.name, card.month, card.countries, card.reviews].forEach(i => i.addEventListener('input', () => { this.refresh(); this.save(); }));
+        card.countries.addEventListener('input', () => {
+            const p = MobData.parseCountries(card.countries.value);
+            if (p.game && !card.name.value.trim()) card.name.value = p.game;
+            if (p.period && !card.month.value.trim()) card.month.value = p.period;
+        });
+        el.querySelector('.g-remove').addEventListener('click', () => {
+            this.cards = this.cards.filter(x => x !== card);
+            el.remove();
+            if (!this.cards.length) this.addCard({});
+            this.refresh();
+            this.save();
+        });
+        this.cards.push(card);
+        return card;
+    }
+    describe(card) {
+        const [cNote, rNote] = card.el.querySelectorAll('.field-note');
+        const set = (el, text, kind) => { el.textContent = text; el.className = 'field-note' + (kind ? ' ' + kind : ''); };
+        const p = MobData.parseCountries(card.countries.value);
+        if (!card.countries.value.trim()) set(cNote, '');
+        else if (!p.rows.length) set(cNote, 'No countries found yet. Copy the whole list from AppMagic: each entry has a two-letter country code, the country, revenue and downloads.', 'warn');
+        else {
+            const missing = p.rows.filter(r => r.revenue === null).map(r => r.name);
+            const other = p.game && card.name.value.trim() && Text.normalize(p.game) !== Text.normalize(card.name.value) ? ` The paste names ${p.game}.` : '';
+            set(cNote, `Read ${Fmt.int(p.rows.length)} countries${p.game ? ` for ${p.game}` : ''}: ${Fmt.money(p.rows.reduce((s, r) => s + (r.revenue || 0), 0), 'USD', true)} revenue, ${Fmt.int(p.rows.reduce((s, r) => s + (r.downloads || 0), 0))} downloads.${missing.length ? ` No revenue data for ${Words.list(missing.map(n => n.trim()))}.` : ''}${other}`, other ? 'warn' : 'ok');
+        }
+        const r = MobData.parseReviews(card.reviews.value);
+        if (!card.reviews.value.trim()) set(rNote, 'Optional. Without it, review share shows as n/a for this game.');
+        else if (!r.rows.length) set(rNote, 'No review lines found yet. Each line reads like "Spanish (ES): 56665 (18.77%)".', 'warn');
+        else {
+            const g = new MobGame({ name: card.name.value, countries: card.countries.value, reviews: card.reviews.value });
+            const dups = g.reviews.notes.filter(n => n.kind === 'duplicate');
+            set(rNote, `Read ${Words.count(r.rows.length, 'language')}, ${Fmt.int(Math.round(g.reviews.total))} reviews${dups.length ? `: ${Words.list(dups.map(d => `${d.a} and ${d.b}`))} show the same count, so each pair is counted once` : ''}.`, 'ok');
+        }
+    }
+    games() {
+        return this.cards.filter(c => MobData.parseCountries(c.countries.value).rows.length)
+            .map(c => new MobGame({ name: c.name.value.trim(), month: c.month.value.trim(), countries: c.countries.value, reviews: c.reviews.value }));
+    }
+    refresh() {
+        this.cards.forEach(c => this.describe(c));
+        const games = this.games();
+        const labels = new Set();
+        games.forEach(g => { g.langs.forEach((v, l) => labels.add(l)); g.reviews.byLabel.forEach((v, l) => labels.add(l)); });
+        labels.delete('Other');
+        const list = [...labels].sort((a, b) => (a === 'English' ? -1 : b === 'English' ? 1 : a.localeCompare(b)));
+        if (!list.length) {
+            this.langBox.innerHTML = '<p class="rec-games-empty">The languages appear here once a game\'s country list is pasted.</p>';
+            return;
+        }
+        this.langBox.innerHTML = `<div class="mob-lang-grid">${list.map(l => {
+            const k = RecMarkets.key(l);
+            return `<label class="tick"><input type="checkbox" data-k="${esc(k)}"${this.covered.has(k) ? ' checked' : ''}> ${esc(l)}</label>`;
+        }).join('')}</div>`;
+        this.langBox.querySelectorAll('input').forEach(cb => cb.addEventListener('change', () => { cb.checked ? this.covered.add(cb.dataset.k) : this.covered.delete(cb.dataset.k); }));
+    }
+    validate() {
+        if (!this.games().length)
+            return { field: this.cards[0].countries, message: "Paste at least one comparable game's country list from AppMagic." };
+        return null;
+    }
+    values() {
+        return { meta: { gameTitle: this.project.value.trim() || 'Your game', publisher: this.publisher.value.trim(), platform: 'Mobile' }, games: this.games(), covered: new Set(this.covered) };
+    }
+}
 /**
  * Report text that can be rewritten on screen. What is typed is what prints and what Save HTML stores;
  * the editing controls never leave the generator.
@@ -4195,7 +4700,9 @@ class EditableText {
 class App {
     static REVIEWS_MODE_KEY = 'allcorrect.reviewsIn.v1';
     static TOOL_KEY = 'allcorrect.tool.v1';
-    static TOOLS = { sentiment: 'Sentiment report', langrec: 'Language recommendations' };
+    static TOOLS = { sentiment: 'Sentiment report', langrec: 'Language recommendations', mobile: 'Language recommendations (Mobile)' };
+    static PANELS = { sentiment: 'setupPanel', langrec: 'recPanel', mobile: 'mobPanel' };
+    static HASHES = { langrec: '#language-recommendations', mobile: '#language-recommendations-mobile' };
     constructor() {
         this.dataset = null;
         this.fileName = '';
@@ -4205,8 +4712,7 @@ class App {
     setTool(tool) {
         const t = App.TOOLS[tool] ? tool : 'sentiment';
         this.tool.value = t;
-        document.getElementById('setupPanel').hidden = t !== 'sentiment';
-        document.getElementById('recPanel').hidden = t !== 'langrec';
+        Object.entries(App.PANELS).forEach(([k, id]) => { document.getElementById(id).hidden = k !== t; });
         this.reviewsMode.closest('.print-control').hidden = t !== 'sentiment';
         document.title = `Allcorrect ${App.TOOLS[t]}`;
         if (this.kind && this.kind !== t) {
@@ -4217,8 +4723,27 @@ class App {
         }
         try { localStorage.setItem(App.TOOL_KEY, t); }
         catch (e) { /* not remembered */ }
-        if (location.hash !== (t === 'langrec' ? '#language-recommendations' : '') && history.replaceState)
-            history.replaceState(null, '', t === 'langrec' ? '#language-recommendations' : location.pathname + location.search);
+        const hash = App.HASHES[t] || '';
+        if (location.hash !== hash && history.replaceState)
+            history.replaceState(null, '', hash || location.pathname + location.search);
+    }
+    generateMob() {
+        const problem = this.mobForm.validate();
+        if (problem) {
+            this.mobStatus.set(problem.message, 'error');
+            problem.field.focus();
+            return;
+        }
+        const ctx = new MobContext(this.mobForm.values());
+        new MobDocument(ctx).mount(this.reportEl);
+        this.mobSummary = this.mobSummary || new EditableText();
+        const setAside = this.mobSummary.attach(this.reportEl.querySelector('[data-editable]'));
+        this.kind = 'mobile';
+        this.title = ctx.meta.gameTitle;
+        this.downloadBtn.disabled = false;
+        this.saveHtmlBtn.disabled = false;
+        this.mobStatus.set(setAside ? 'Report generated. The figures changed, so the summary was written again; "Use my earlier text" under it brings your version back.' : 'Report generated.', setAside ? 'warn' : 'ok');
+        this.reportEl.scrollIntoView({ behavior: 'smooth' });
     }
     generateRec() {
         const problem = this.recForm.validate();
@@ -4304,9 +4829,14 @@ class App {
         this.recForm.init();
         this.recStatus = new StatusLine($('recStatusLine'));
         $('recGenerateBtn').addEventListener('click', () => this.generateRec());
+        // Third tool: language recommendations for mobile games.
+        this.mobForm = new MobForm();
+        this.mobForm.init();
+        this.mobStatus = new StatusLine($('mobStatusLine'));
+        $('mobGenerateBtn').addEventListener('click', () => this.generateMob());
         this.tool = $('toolSelect');
         this.tool.addEventListener('change', () => this.setTool(this.tool.value));
-        let start = location.hash === '#language-recommendations' ? 'langrec' : '';
+        let start = Object.keys(App.HASHES).find(k => App.HASHES[k] === location.hash) || '';
         try { start = start || localStorage.getItem(App.TOOL_KEY) || ''; }
         catch (e) { /* default tool */ }
         this.setTool(start || 'sentiment');
@@ -4409,7 +4939,7 @@ class App {
         this.title = input.meta.gameTitle;
         this.reportEl.scrollIntoView({ behavior: 'smooth' });
     }
-    get activeStatus() { return this.kind === 'langrec' ? this.recStatus : this.status; }
+    get activeStatus() { return this.kind === 'langrec' ? this.recStatus : this.kind === 'mobile' ? this.mobStatus : this.status; }
     print() {
         if (!this.kind || !this.reportEl.children.length)
             return this.activeStatus.set('Generate the report before printing.', 'error');
@@ -4422,15 +4952,15 @@ class App {
         const btn = this.saveHtmlBtn;
         btn.disabled = true;
         try {
-            const rec = this.kind === 'langrec';
+            const rec = this.kind === 'langrec' || this.kind === 'mobile';
             const { name, bytes } = await HtmlExporter.download(this.reportEl, {
                 title: this.title || 'Sentiment Report',
                 includeReviews: !rec && this.reviewsMode.value !== 'none',
                 theme: this.printTheme.value,
-                suffix: rec ? 'language-recommendations' : 'sentiment-report',
+                suffix: this.kind === 'mobile' ? 'language-recommendations-mobile' : rec ? 'language-recommendations' : 'sentiment-report',
             });
             if (rec)
-                return this.recStatus.set(`Saved ${name} (${(bytes / 1048576).toFixed(1)} MB). It opens in any browser, works offline and can be printed to PDF.`, 'ok');
+                return this.activeStatus.set(`Saved ${name} (${(bytes / 1048576).toFixed(1)} MB). It opens in any browser, works offline and can be printed to PDF.`, 'ok');
             const withReviews = this.reviewsMode.value !== 'none' && this.dataset.reviews.length;
             this.status.set(`Saved ${name} (${(bytes / 1048576).toFixed(1)} MB)${withReviews ? `, with all ${Fmt.int(this.dataset.reviews.length)} source reviews` : ', report only'}. It opens in any browser, works offline and can be printed to PDF.`, 'ok');
         }

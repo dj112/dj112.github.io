@@ -1639,3 +1639,45 @@ input[type="file"]{ display:none; }
 .edit-tools span{ flex:1 1 220px; }
 .edit-tools button{ height:30px; padding:0 12px; font-size:12px; }
 @media print{ .block:has(> .summary-text:empty){ display:none; } }
+
+/* ===== Language recommendations (Mobile) ===== */
+.mob-games{ display:flex; flex-direction:column; gap:14px; margin-top:18px; }
+.mob-game{ padding:16px; border:1px solid var(--line); border-radius:var(--radius-sm); background:var(--bg-panel); }
+.mob-game-head{ display:grid; grid-template-columns:minmax(0,2fr) minmax(0,1fr) auto; gap:10px; align-items:center; }
+.mob-game-head input{
+  height:38px; padding:0 12px; border:1px solid var(--line); border-radius:var(--radius-sm);
+  background:var(--bg-input); color:var(--text); font:inherit; font-size:14px; min-width:0;
+}
+.mob-game-head .m-name{ font-weight:700; }
+.mob-game-head input:focus{ outline:none; border-color:var(--blue); box-shadow:0 0 0 3px rgba(74,142,255,.14); }
+.mob-game .g-remove{ height:32px; padding:0 12px; font-size:12px; }
+.mob-game .field-grid{ margin-top:12px; }
+.mob-lang-grid{ display:grid; grid-template-columns:repeat(auto-fill,minmax(190px,1fr)); gap:8px 16px; }
+.mob-lang-grid .tick{ display:flex; align-items:center; gap:8px; font-size:13.5px; color:var(--text); cursor:pointer; }
+.mob-lang-grid .tick input{ width:16px; height:16px; accent-color:var(--blue); }
+.tbl.mob-matrix thead th small{ display:block; margin-top:2px; font-size:11px; font-weight:500; letter-spacing:0; text-transform:none; color:var(--text-faint); }
+.tbl.mob-ranking{ table-layout:fixed; font-size:13.5px; }
+.tbl.mob-ranking thead th{ letter-spacing:.04em; }
+.tbl.mob-ranking th.c-lang{ width:25%; }
+.tbl.mob-ranking th.c-rev{ width:13%; }
+.tbl.mob-ranking th.c-bar{ width:18%; }
+.tbl.mob-ranking th.c-dl{ width:14%; }
+.tbl.mob-ranking th.c-rpd{ width:16%; }
+.tbl.mob-ranking td.lang-name{ font-weight:600; overflow-wrap:anywhere; }
+.tbl.mob-ranking td small{ display:block; margin-top:2px; font-size:12px; font-weight:400; color:var(--text-faint); }
+.tbl.mob-ranking td.share{ font-weight:700; color:var(--blue); }
+.tbl.mob-ranking tr.covered td,.tbl.mob-ranking tr.covered td.share{ color:var(--text-dim); }
+.tbl.mob-ranking td.dist{ padding-left:var(--sp-2); padding-right:var(--sp-3); }
+.tbl .zero-text{ color:var(--text-faint); }
+@media print{ .tbl.mob-ranking td{ padding:3px var(--sp-2); } }
+@media screen and (max-width:860px){
+  .mob-game-head{ grid-template-columns:1fr 1fr; }
+  .tbl.mob-ranking th.c-bar,.tbl.mob-ranking td.dist{ display:none; }
+}
+
+.kpi-value.is-text{ font-size:24px; line-height:1.15; overflow-wrap:normal; word-break:normal; }
+.kpi-grid.cols-4 .kpi-value.is-text{ font-size:21px; }
+.rec-method .info-card.wide{ grid-column:1 / -1; }
+.mob-countries{ display:block; columns:2; column-gap:28px; }
+.mob-countries li{ break-inside:avoid; margin-bottom:6px; }
+@media screen and (max-width:860px){ .mob-countries{ columns:1; } }
