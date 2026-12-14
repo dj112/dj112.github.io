@@ -1681,3 +1681,7 @@ input[type="file"]{ display:none; }
 .mob-countries{ display:block; columns:2; column-gap:28px; }
 .mob-countries li{ break-inside:avoid; margin-bottom:6px; }
 @media screen and (max-width:860px){ .mob-countries{ columns:1; } }
+.mob-option{ display:flex; align-items:center; gap:8px; margin-top:16px; font-size:13.5px; color:var(--text); cursor:pointer; }
+.mob-option input{ width:16px; height:16px; accent-color:var(--blue); flex:none; }
+.tbl.mob-matrix tr.mob-total td{ border-top:2px solid var(--line); font-weight:700; }
+.tbl.mob-matrix tr.mob-total td small{ font-weight:400; }

@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=20261214f">
+  <link rel="stylesheet" href="styles.css?v=20261214g">
 </head>
 <body>
 
@@ -255,7 +255,7 @@
         <div class="step-label">Step 01</div>
         <h2>Comparable mobile games</h2>
       </div>
-      <p class="hint">One card per game. Paste AppMagic's country list for one month exactly as you copy it (country code, country, revenue, downloads; "—" means no data), and the game's non-English reviews by language. The game name is read from the paste; enter the month the figures cover. Cards stay here until you remove them.</p>
+      <p class="hint">One card per game. Paste AppMagic's country list for one month exactly as you copy it (country code, country, revenue, downloads; "—" means no data), and the game's non-English reviews by language from our review parser. The game name is read from the paste; enter the month the figures cover. Cards stay here until you remove them.</p>
     </div>
     <div class="mob-games" id="m-games"></div>
     <div class="rec-add">
@@ -281,6 +281,7 @@
       </div>
     </div>
     <div class="rec-langs" id="m-langs"></div>
+    <label class="tick mob-option"><input type="checkbox" id="m-summary" checked> Include the summary section (the editable "Where to localize next" text, key figures and how it is calculated)</label>
 
     <div class="panel-actions">
       <button id="mobGenerateBtn" class="primary">Generate recommendations</button>
@@ -292,6 +293,6 @@
   <div id="report"></div>
 </div>
 
-  <script src="app.js?v=20261214f"></script>
+  <script src="app.js?v=20261214g"></script>
 </body>
 </html>

@@ -4342,13 +4342,18 @@ class MobGame {
     dlShare(l) { const g = this.langs.get(l); return this.downloads ? (g ? g.downloads : 0) / this.downloads * 100 : 0; }
     rpd(l) { const g = this.langs.get(l); return g && g.rpdDownloads > 0 ? g.rpdRevenue / g.rpdDownloads : NaN; }
     reviewShare(l) { return this.reviews.has && this.reviews.total ? (this.reviews.byLabel.get(l) || 0) / this.reviews.total * 100 : NaN; }
+    revenueIn(l) { const g = this.langs.get(l); return g ? g.revenue : 0; }
+    /** Non-English reviews in a language after cleaning; NaN when no reviews were pasted for this game. */
+    reviewCount(l) { return this.reviews.has ? (this.reviews.byLabel.get(l) || 0) : NaN; }
 }
 class MobContext {
     static SOURCES = {
         appmagic: { label: 'AppMagic', url: 'https://appmagic.top/' },
     };
-    constructor({ meta, games, covered }) {
+    static PARSER = "Allcorrect's review parser";
+    constructor({ meta, games, covered, showSummary = true }) {
         this.meta = meta;
+        this.showSummary = showSummary;
         this.games = games;
         this.reviews = [];
         const labels = new Set();
@@ -4362,11 +4367,16 @@ class MobContext {
             rpd: med(games.map(g => g.rpd(l))),
             reviewShare: med(games.map(g => g.reviewShare(l))),
             perGame: games.map(g => g.revShare(l)),
+            revenue: games.map(g => g.revenueIn(l)),
+            medRevenue: med(games.map(g => g.revenueIn(l))),
+            reviewCounts: games.map(g => g.reviewCount(l)),
+            medReviews: med(games.map(g => g.reviewCount(l))),
             noRevenue: games.flatMap(g => (g.langs.get(l) ? g.langs.get(l).noRevenue.map(n => `${n} (${g.name})`) : [])),
         })).filter(l => l.revShare > 0 || l.dlShare > 0 || l.reviewShare > 0)
             .sort((a, b) => (b.revShare - a.revShare) || (b.dlShare - a.dlShare) || ((b.reviewShare || 0) - (a.reviewShare || 0)));
         this.english = { revShare: med(games.map(g => g.revShare('English'))), dlShare: med(games.map(g => g.dlShare('English'))) };
         this.months = Lists.unique(games.map(g => g.month));
+        this.withReviews = games.filter(g => g.reviews.has);
     }
     get open() { return this.langs.filter(l => !l.covered); }
     titlesHtml() { return esc(Words.list(this.games.map(g => g.name))); }
@@ -4394,11 +4404,72 @@ class MobGamesSection extends Section {
             + (rest.length ? Ui.note(`${Words.count(rest.length, 'smaller language', true)}, each with ${Fmt.share(rest[0].revShare)} of revenue or less, appear in the ranking.`) : '');
     }
 }
+/** The same games and languages in US dollars, so the shares above can be read against real amounts. */
+class MobRevenueSection extends Section {
+    get eyebrow() { return 'Comparable games'; }
+    get title() { return 'Revenue by language, [[in dollars]]'; }
+    /** $711.9K, $1.2M; whole dollars under $1,000. */
+    static usd(v) { return v >= 1000 ? Fmt.money(v, 'USD', true) : '$' + Fmt.int(Math.round(v)); }
+    renderBody() {
+        const c = this.ctx;
+        const all = c.langs.filter(l => l.revenue.some(v => v > 0)).sort((a, b) => (b.medRevenue - a.medRevenue) || (b.revShare - a.revShare));
+        const rows = all.slice(0, MobGamesSection.MAX);
+        const rest = all.slice(MobGamesSection.MAX);
+        const cell = v => (v > 0 ? MobRevenueSection.usd(v) : '<span class="zero-text">0</span>');
+        const body = rows.map(l => `
+      <tr class="${l.covered ? 'covered' : ''}">
+        <td class="lang-name">${esc(l.language)}${l.covered ? '<small>Supported</small>' : ''}</td>
+        ${l.revenue.map(v => `<td class="num">${cell(v)}</td>`).join('')}
+        <td class="num share">${cell(l.medRevenue)}</td>
+      </tr>`).join('') + `
+      <tr class="mob-total">
+        <td class="lang-name">All countries<small>English included</small></td>
+        ${c.games.map(g => `<td class="num">${MobRevenueSection.usd(g.revenue)}</td>`).join('')}
+        <td class="num share">${MobRevenueSection.usd(RecTable.median(c.games.map(g => g.revenue)))}</td>
+      </tr>`;
+        const head = `<th class="c-lang">Language</th>${c.games.map(g => `<th class="num">${esc(g.name)}${g.month ? `<small>${esc(g.month)}</small>` : ''}</th>`).join('')}<th class="num c-avg">Median</th>`;
+        const intro = `<div class="block-kicker rec-only">Non-English languages only: each cell is the game's revenue from that language's countries in the month shown, in US dollars. The last row is the game's total across every country, English included.</div>`;
+        return Ui.block(intro + Ui.table(head, body, `rec-reviews mob-matrix cols-${Math.min(c.games.length, 8)}`), { splittable: true })
+            + (rest.length ? Ui.note(`${Words.count(rest.length, 'smaller language', true)}, each with a median ${MobRevenueSection.usd(rest[0].medRevenue)} or less, are left out of this table.`) : '')
+            + Ui.note("AppMagic's estimates; the data does not say whether revenue is before or after the stores' fees. Countries with no revenue data are left out (Appendix A).");
+    }
+}
+/** Player reviews per language as counts, not shares, with the median across the games that have reviews. */
+class MobReviewsSection extends Section {
+    get eyebrow() { return 'Player reviews'; }
+    get title() { return 'Reviews per language on [[similar games]]'; }
+    isAvailable() { return this.ctx.withReviews.length > 0; }
+    renderBody() {
+        const c = this.ctx;
+        const all = c.langs.filter(l => l.reviewCounts.some(v => v > 0)).sort((a, b) => (b.medReviews - a.medReviews) || ((b.reviewShare || 0) - (a.reviewShare || 0)));
+        const rows = all.slice(0, MobGamesSection.MAX);
+        const rest = all.slice(MobGamesSection.MAX);
+        const cell = v => (!Number.isFinite(v) ? '<span class="zero-text">n/a</span>' : v > 0 ? Fmt.int(Math.round(v)) : '<span class="zero-text">0</span>');
+        const body = rows.map(l => `
+      <tr class="${l.covered ? 'covered' : ''}">
+        <td class="lang-name">${esc(l.language)}${l.covered ? '<small>Supported</small>' : ''}</td>
+        ${l.reviewCounts.map(v => `<td class="num">${cell(v)}</td>`).join('')}
+        <td class="num share">${cell(l.medReviews)}</td>
+      </tr>`).join('') + `
+      <tr class="mob-total">
+        <td class="lang-name">All non-English</td>
+        ${c.games.map(g => `<td class="num">${g.reviews.has ? Fmt.int(Math.round(g.reviews.total)) : '<span class="zero-text">n/a</span>'}</td>`).join('')}
+        <td class="num share">${Fmt.int(Math.round(RecTable.median(c.withReviews.map(g => g.reviews.total))))}</td>
+      </tr>`;
+        const head = `<th class="c-lang">Language</th>${c.games.map(g => `<th class="num">${esc(g.name)}</th>`).join('')}<th class="num c-avg">Median</th>`;
+        const missing = c.games.filter(g => !g.reviews.has);
+        const intro = `<div class="block-kicker rec-only">Non-English player reviews per language, counted by ${esc(MobContext.PARSER)}. The median is taken across the ${Words.count(c.withReviews.length, 'game')} with review counts${missing.length ? `; ${esc(Words.list(missing.map(g => g.name)))} ${missing.length === 1 ? 'has' : 'have'} none and ${missing.length === 1 ? 'shows' : 'show'} n/a` : ''}.</div>`;
+        const split = c.withReviews.some(g => g.reviews.notes.some(n => n.kind === 'split'));
+        return Ui.block(intro + Ui.table(head, body, `rec-reviews mob-matrix cols-${Math.min(c.games.length, 8)}`), { splittable: true })
+            + (rest.length ? Ui.note(`${Words.count(rest.length, 'smaller language', true)}, each with a median ${Fmt.int(Math.round(rest[0].medReviews))} reviews or fewer, are left out of this table.`) : '')
+            + Ui.note(`Counts after removing languages the source reported twice${split ? '; Spanish and Portuguese reviews without a regional split are divided by downloads' : ''} (Appendix A).`);
+    }
+}
 class MobSummarySection extends Section {
     get eyebrow() { return 'Summary'; }
     get numbered() { return false; }
     get title() { return 'Where to [[localize next]]'; }
-    isAvailable() { return this.ctx.langs.length > 0; }
+    isAvailable() { return this.ctx.showSummary && this.ctx.langs.length > 0; }
     renderBody() {
         const c = this.ctx, open = c.open, name = c.meta.gameTitle;
         const out = [];
@@ -4426,7 +4497,7 @@ class MobSummarySection extends Section {
           <ul class="formula-parts">
             <li><b>Revenue and downloads</b> come per country from AppMagic for one month per game, and each country is assigned to its main language; Canada, Switzerland, Belgium, Malaysia and parts of North Africa are split (Appendix A).</li>
             <li><b>Shares</b> are a language's part of that game's revenue or downloads; the <b>median</b> across the games keeps one unusual game from lifting a language.</li>
-            <li><b>Revenue per download</b> shows how much a language's players spend; <b>review share</b> is its part of the game's non-English player reviews.</li>
+            <li><b>Revenue per download</b> shows how much a language's players spend; <b>review share</b> is its part of the game's non-English player reviews, counted by ${esc(MobContext.PARSER)}.</li>
             <li>Countries with no revenue data ("—" in AppMagic) are left out, not counted as zero.</li>
           </ul>
         </div>`);
@@ -4493,7 +4564,7 @@ class MobMethodSection extends Section {
             'The ranking uses the median of those shares across the games, so one unusual game does not lift a language. Revenue per download is a language\'s revenue divided by its downloads, counting only countries that report both.',
         ])}
           ${card('Player reviews', [
-            "Review share is a language's part of each game's non-English player reviews, then the median across games.",
+            `Review counts per language come from ${esc(MobContext.PARSER)}, our internal tool. Review share is a language's part of each game's non-English player reviews, then the median across games.`,
             ...(reviewNotes.length ? reviewNotes : ['No double-counted review languages were found.']),
             ...stated,
           ])}
@@ -4506,16 +4577,16 @@ class MobMethodSection extends Section {
             ...(noData.length ? [`No revenue data: ${noData.join(' ')}`] : []),
             "The figures are AppMagic's estimates for the countries it lists, one month per game; the data does not say whether revenue is before or after the stores' fees. Read them as a ranking, not as a forecast for your game.",
           ])}
-          ${card('Sources', [`<ul class="rec-sources"><li>${link(MobContext.SOURCES.appmagic)}: revenue and downloads by country, public estimates</li><li>Player reviews per language, as pasted for each game</li></ul>`])}
+          ${card('Sources', [`<ul class="rec-sources"><li>${link(MobContext.SOURCES.appmagic)}: revenue and downloads by country, public estimates</li><li>Allcorrect review parser (our internal tool): player reviews per language for each game</li></ul>`])}
         </div>`;
     }
 }
 class MobCoverPage extends CoverPage {
     get eyebrow() { return 'Language recommendations · Mobile'; }
-    get lede() { return `Revenue, downloads and player reviews per language across ${Words.count(this.analysis.games.length, 'comparable game')}, from AppMagic's public estimates.`; }
+    get lede() { return `Revenue, downloads and player reviews per language across ${Words.count(this.analysis.games.length, 'comparable game')}, from AppMagic's public estimates${this.analysis.withReviews.length ? ` and ${MobContext.PARSER}` : ''}.`; }
     get metaItems() { return []; }
 }
-const MOB_SECTION_REGISTRY = [MobGamesSection, MobSummarySection, MobRankingSection, MobMethodSection];
+const MOB_SECTION_REGISTRY = [MobGamesSection, MobRevenueSection, MobReviewsSection, MobSummarySection, MobRankingSection, MobMethodSection];
 class MobDocument {
     constructor(ctx) { this.ctx = ctx; }
     mount(container) {
@@ -4526,8 +4597,10 @@ class MobDocument {
 /** The mobile form: one card per comparable game (two pastes and a month), then the game's own languages. */
 class MobForm {
     static KEY = 'allcorrect.mobGames.v1';
+    static SUMMARY_KEY = 'allcorrect.mobSummary.v1';
     constructor(doc = document) {
         const $ = id => doc.getElementById(id);
+        this.summary = $('m-summary');
         this.box = $('m-games');
         this.addBtn = $('m-addGame');
         this.project = $('m-project');
@@ -4541,6 +4614,12 @@ class MobForm {
         try { saved = JSON.parse(localStorage.getItem(MobForm.KEY) || '[]'); }
         catch (e) { saved = []; }
         (Array.isArray(saved) && saved.length ? saved : [{}]).forEach(g => this.addCard(g));
+        try { if (localStorage.getItem(MobForm.SUMMARY_KEY) === 'off') this.summary.checked = false; }
+        catch (e) { /* default: included */ }
+        this.summary.addEventListener('change', () => {
+            try { localStorage.setItem(MobForm.SUMMARY_KEY, this.summary.checked ? 'on' : 'off'); }
+            catch (e) { /* kept for this visit only */ }
+        });
         this.addBtn.addEventListener('click', () => { const c = this.addCard({}); c.countries.focus(); });
         this.refresh();
     }
@@ -4558,7 +4637,7 @@ class MobForm {
       </div>
       <div class="field-grid">
         <div class="field"><label>Revenue and downloads by country (one month)</label><textarea class="m-countries" rows="6" spellcheck="false" placeholder="Paste AppMagic's country list as it is: country code, country, revenue, downloads"></textarea><div class="field-note"></div></div>
-        <div class="field"><label>Non-English reviews by language</label><textarea class="m-reviews" rows="6" spellcheck="false" placeholder="Total reviews: 301843&#10;&#10;Spanish (ES): 56665 (18.77%)&#10;German (DE): 36947 (12.24%)"></textarea><div class="field-note"></div></div>
+        <div class="field"><label>Non-English reviews by language (from our review parser)</label><textarea class="m-reviews" rows="6" spellcheck="false" placeholder="Total reviews: 301843&#10;&#10;Spanish (ES): 56665 (18.77%)&#10;German (DE): 36947 (12.24%)"></textarea><div class="field-note"></div></div>
       </div>`;
         this.box.appendChild(el);
         const card = { el, name: el.querySelector('.m-name'), month: el.querySelector('.m-month'), countries: el.querySelector('.m-countries'), reviews: el.querySelector('.m-reviews') };
@@ -4629,7 +4708,7 @@ class MobForm {
         return null;
     }
     values() {
-        return { meta: { gameTitle: this.project.value.trim() || 'Your game', publisher: this.publisher.value.trim(), platform: 'Mobile' }, games: this.games(), covered: new Set(this.covered) };
+        return { meta: { gameTitle: this.project.value.trim() || 'Your game', publisher: this.publisher.value.trim(), platform: 'Mobile' }, games: this.games(), covered: new Set(this.covered), showSummary: this.summary.checked };
     }
 }
 /**
